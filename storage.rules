@@ -1,0 +1,81 @@
+rules_version = '2';
+
+// ===============================================================
+// Firebase Cloud Storage Security Rules — ScolaPay
+// ===============================================================
+//
+// Convention de chemin :
+//   receipts/{studentUserId}/{fileName}
+//     - {studentUserId} : UID Firebase Auth de l'étudiant propriétaire
+//     - {fileName} : '{receiptId}.pdf' (avec receiptId == paymentId)
+//
+// Budget cross-service :
+//   Firebase Storage limite les appels cross-service Firestore à 2 max par
+//   évaluation. canReadReceipt exécute au plus 1 firestore.exists + 1
+//   firestore.get (= 2 appels max) pour les rôles admin ET student.
+//
+// Écritures :
+//   Les reçus PDF sont générés et envoyés exclusivement côté serveur par les
+//   Cloud Functions 2nd Gen (Admin SDK). Toute écriture client et tout listage
+//   de répertoire sont strictement interdits.
+//
+// ===============================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isValidStudentId(value) {
+      return value is string
+        && value.size() >= 1
+        && value.size() <= 128
+        && value != '.'
+        && value.matches('^[a-zA-Z0-9._:-]+$')
+        && !value.matches('.*\\.\\..*');
+    }
+
+    function isValidReceiptFileName(fileName) {
+      return fileName is string
+        && fileName.size() >= 5
+        && fileName.size() <= 132
+        && fileName != '.pdf'
+        && fileName.matches('^[a-zA-Z0-9._:-]{1,128}\\.pdf$')
+        && !fileName.matches('.*\\.\\..*');
+    }
+
+    function isAuthorizedReceiptReader(user, studentUserId) {
+      return 'isActive' in user
+        && user.isActive == true
+        && 'role' in user
+        && (
+          user.role == 'admin'
+          || (
+            user.role == 'student'
+            && request.auth.uid == studentUserId
+            && 'studentId' in user
+            && isValidStudentId(user.studentId)
+          )
+        );
+    }
+
+    // Strictement <= 2 appels cross-service (1 firestore.exists + 1 firestore.get).
+    function canReadReceipt(studentUserId) {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && isAuthorizedReceiptReader(
+          firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data,
+          studentUserId
+        );
+    }
+
+    match /receipts/{studentUserId}/{fileName} {
+      allow get: if isValidReceiptFileName(fileName)
+        && canReadReceipt(studentUserId);
+      allow list: if false;
+      allow write: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

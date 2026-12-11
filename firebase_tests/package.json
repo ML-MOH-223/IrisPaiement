@@ -1,0 +1,16 @@
+{
+  "name": "scolapay-firebase-rules-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tests des règles Firestore et Storage ScolaPay sur Firebase Emulator Suite",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 tests/firestore_rules.test.mjs tests/storage_rules.test.mjs",
+    "test:functions": "node --test --test-concurrency=1 tests/functions_integration.test.mjs",
+    "test:all": "node --test --test-concurrency=1 tests/firestore_rules.test.mjs tests/storage_rules.test.mjs tests/functions_integration.test.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.0.0"
+  }
+}

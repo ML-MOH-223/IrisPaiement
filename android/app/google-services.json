@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "47826022514",
+    "project_id": "scolapay-86da7",
+    "storage_bucket": "scolapay-86da7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:47826022514:android:e051aa4c6a6b06d757d2eb",
+        "android_client_info": {
+          "package_name": "com.example.scolapay"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD-0s0F_Pn2Em4I8Fym-1E7kTuWPIWNdwM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

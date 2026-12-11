@@ -1,0 +1,1047 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — ScolaPay (EUR / Integer Euro Cents)
+// Mode: Spark-Compatible Direct Admin Transactions (Strict RBAC)
+// ===============================================================
+//
+// Write-Authority Architecture (Spark Mode):
+//   - Strict two-role RBAC: ONLY active admins (`isActiveAdmin()`) may
+//     create or update domain records (`users`, `students`, `tuition_fees`,
+//     `installment_plans`, `installments`, `payments`, `receipts`,
+//     `notifications`, and append-only audit log subcollections).
+//   - Students remain 100% READ-ONLY on all financial and profile
+//     collections (`students`, `tuition_fees`, `installment_plans`,
+//     `installments`, `payments`, `receipts`), scoped strictly to their
+//     own records (`userId == auth.uid` or `studentUserId == auth.uid`).
+//     Active students may ONLY update their own `users/{uid}.fcmTokens`
+//     and mark their own unread `notifications/{id}` as read.
+//   - Self-demotion / self-disable protection: an active admin CANNOT
+//     modify their own `role`, `isActive`, or `studentId` on `users/{uid}`.
+//   - Audit logs (`authorization_logs`, `lifecycle_logs`, `history`) are
+//     strictly append-only (`allow create` for active admin; `update` and
+//     `delete` forbidden).
+//   - `system_security` and `installment_notification_dispatches` remain
+//     100% closed to all client SDKs (`allow read, write: if false;`).
+//   - Hard deletes (`allow delete: if false;`) are forbidden across ALL
+//     collections and subcollections.
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields (13 required keys):
+//   - email: string (required, 1..254, valid email format, immutable on update)
+//   - fullName: string (required, 1..120, non-blank)
+//   - role: string (required, 'admin' | 'student'; cannot self-modify)
+//   - studentId: string | null (required key; null if 'admin', valid ID 1..128 if 'student')
+//   - isActive: bool (required; cannot self-modify)
+//   - fcmTokens: list<string> (required, 0..10 items, each non-blank <= 512)
+//   - authSyncStatus: string (required, 'synced' | 'pending' | 'failed')
+//   - authSyncError: string | null (required key; null if 'synced'|'pending', non-blank 1..300 if 'failed')
+//   - lastAccessChangeAt: timestamp | null (required key)
+//   - lastAccessChangeBy: string | null (required key, valid ID 1..128 or null)
+//   - lastAccessChangeReason: string | null (required key, non-blank 1..300 or null)
+//   - createdAt: timestamp (required, serverTimestamp on create, immutable)
+//   - updatedAt: timestamp (required, serverTimestamp on create/update)
+//
+// Collection: students
+// Document ID: {studentId}
+// Fields (15 required keys):
+//   - userId: string (required, valid ID 1..128, Auth UID, immutable)
+//   - studentNumber: string (required, 1..50, non-blank)
+//   - firstName: string (required, 1..80, non-blank)
+//   - lastName: string (required, 1..80, non-blank)
+//   - email: string (required, 1..254, valid email format, immutable on update)
+//   - phone: string | null (required key, 1..30 non-blank or null)
+//   - program: string | null (required key, 1..120 non-blank or null)
+//   - academicYear: string (required, 1..20, non-blank)
+//   - isActive: bool (required)
+//   - installmentAuthorizationStatus: string (required, 'not_authorized' | 'authorized' | 'refused')
+//   - installmentAuthUpdatedAt: timestamp | null (required key)
+//   - installmentAuthUpdatedBy: string | null (required key, valid ID 1..128 or null)
+//   - installmentAuthReason: string | null (required key, non-blank 1..300 or null)
+//   - createdAt: timestamp (required, serverTimestamp on create, immutable)
+//   - updatedAt: timestamp (required, serverTimestamp on create/update)
+//
+// Subcollection: students/{studentId}/authorization_logs/{logId} (append-only, admin-only)
+// Fields (5 required keys): previousStatus, newStatus, performedBy, performedAt, reason
+//
+// Collection: tuition_fees
+// Document ID: {feeId}
+// Fields (20 required keys):
+//   - studentId, studentUserId, label, academicYear, totalAmountCents,
+//     paidAmountCents (== 0 on create, 0..1000000000 on update), currency ('EUR'),
+//     dueDate, activeInstallmentPlanId, isArchived, archivedAt, archivedBy,
+//     archiveReason, reactivatedAt, reactivatedBy, reactivationReason,
+//     reactivationCount, createdBy, createdAt, updatedAt
+//
+// Subcollection: tuition_fees/{feeId}/lifecycle_logs/{logId} (append-only, admin-only)
+// Fields (6 required keys): action, performedBy, performedAt, reason,
+//                           previousIsArchived, newIsArchived
+//
+// Collection: payments
+// Document ID: {paymentId}
+// Fields (20 required keys):
+//   - studentId, studentUserId, tuitionFeeId, installmentPlanId, installmentId,
+//     amountCents, currency ('EUR'), paidAt, method, reference, status, notes,
+//     receiptId (== paymentId), receiptStatus, recordedBy, cancelledAt,
+//     cancelledBy, cancellationReason, createdAt, updatedAt
+//
+// Collection: receipts
+// Document ID: {receiptId} (strict 1-to-1: receiptId == paymentId)
+// Fields (19 required keys):
+//   - receiptNumber, paymentId (== receiptId), paymentReference, studentId,
+//     studentUserId, amountCents, currency ('EUR'), status, pdfStoragePath,
+//     pdfUrl, generationAttempts, lastError, generatedAt, voidedAt, voidedBy,
+//     voidReason, issuedAt, issuedBy, updatedAt
+//
+// Collection: installment_plans
+// Document ID: {planId}
+// Fields (24 required keys):
+//   - studentId, studentUserId, tuitionFeeId, feeLabel, academicYear, currency ('EUR'),
+//     feeTotalAmountCents, initialFeePaidAmountCents, plannedAmountCents,
+//     paidAmountCents, installmentsCount, status, version, notes,
+//     suspendedAt, suspendedBy, suspensionReason, closedAt, closedBy, closeReason,
+//     createdBy, updatedBy, createdAt, updatedAt
+//
+// Subcollection: installment_plans/{planId}/history/{entryId} (append-only, admin-only)
+// Fields (7 required keys): action, version, performedBy, performedAt, reason,
+//                           previousSnapshot, newSnapshot
+//
+// Collection: installments
+// Document ID: {installmentId}
+// Fields (19 required keys):
+//   - planId, studentId, studentUserId, tuitionFeeId, feeLabel, planStatus,
+//     sequenceNumber, label, amountCents, paidAmountCents, currency ('EUR'),
+//     dueDate, dueDateKey, status, paidAt, supersededAt, supersededByVersion,
+//     createdAt, updatedAt
+//
+// Collection: installment_notification_dispatches (Server-only, closed)
+// Collection: system_security (Server-only, closed)
+//
+// Collection: notifications
+// Document ID: {notificationId}
+// Fields (11 required keys):
+//   - userId, title, body, type, relatedPaymentId, relatedTuitionFeeId,
+//     relatedInstallmentPlanId, relatedInstallmentId, isRead, readAt, createdAt
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===========================================================
+    // Core Auth, Path & RBAC Helpers
+    // ===========================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function studentPath(studentId) {
+      return /databases/$(database)/documents/students/$(studentId);
+    }
+
+    function hasUserDoc() {
+      return isAuthenticated() && exists(userDocPath(request.auth.uid));
+    }
+
+    function getCurrentUser() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isActiveAdminDoc(user) {
+      return 'isActive' in user
+        && user.isActive == true
+        && 'role' in user
+        && user.role == 'admin';
+    }
+
+    function isActiveStudentDoc(user) {
+      return 'isActive' in user
+        && user.isActive == true
+        && 'role' in user
+        && user.role == 'student'
+        && 'studentId' in user
+        && isValidId(user.studentId);
+    }
+
+    // Authority derived strictly from persisted users/{uid} ACL document
+    // (never from client-supplied request.resource.data). Short-circuits on
+    // hasUserDoc() before calling getCurrentUser().
+    function isActiveAdmin() {
+      return hasUserDoc() && isActiveAdminDoc(getCurrentUser());
+    }
+
+    function isActiveStudent() {
+      return hasUserDoc() && isActiveStudentDoc(getCurrentUser());
+    }
+
+    // ===========================================================
+    // Generic Schema, Type & Primitive Helpers
+    // ===========================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isServerCreatedTimestamps(data) {
+      return data.createdAt == request.time && data.updatedAt == request.time;
+    }
+
+    function isValidString(value, minLen, maxLen) {
+      return value is string
+        && value.size() >= minLen
+        && value.size() <= maxLen
+        && (minLen == 0 || value.trim().size() >= 1);
+    }
+
+    // Safe document / UID identifier: 1..128 chars, no slashes or '..' traversal.
+    function isValidId(value) {
+      return value is string
+        && value.size() >= 1
+        && value.size() <= 128
+        && value != '.'
+        && value.matches('^[a-zA-Z0-9._:-]+$')
+        && !value.matches('.*\\.\\..*');
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 1
+        && email.size() <= 254
+        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidHttpsUrl(url) {
+      return url is string
+        && url.size() >= 1
+        && url.size() <= 2048
+        && url.matches('^https://.+$');
+    }
+
+    // Strict integer EUR cents (> 0, capped at €1,000,000.00 to prevent overflow).
+    function isPositiveCents(amount) {
+      return amount is int && amount > 0 && amount <= 100000000;
+    }
+
+    function isNonNegativeCents(amount) {
+      return amount is int && amount >= 0 && amount <= 1000000000;
+    }
+
+    // Deep inspection for fcmTokens (list of 0..10 strings, each non-blank <= 512).
+    // Flattened (no chunk wrapper) to stay well under Firestore's 1,000-expression cap.
+    function isValidFcmTokenAt(tokens, idx) {
+      return tokens.size() <= idx
+        || (
+          tokens[idx] is string
+          && tokens[idx].size() <= 512
+          && tokens[idx].trim().size() >= 1
+        );
+    }
+
+    function isValidFcmTokens(tokens) {
+      return tokens is list
+        && tokens.size() <= 10
+        && isValidFcmTokenAt(tokens, 0)
+        && isValidFcmTokenAt(tokens, 1)
+        && isValidFcmTokenAt(tokens, 2)
+        && isValidFcmTokenAt(tokens, 3)
+        && isValidFcmTokenAt(tokens, 4)
+        && isValidFcmTokenAt(tokens, 5)
+        && isValidFcmTokenAt(tokens, 6)
+        && isValidFcmTokenAt(tokens, 7)
+        && isValidFcmTokenAt(tokens, 8)
+        && isValidFcmTokenAt(tokens, 9);
+    }
+
+    // ===========================================================
+    // Domain Validators (Invoked on every client create & update)
+    // ===========================================================
+
+    // Core schema/type validation for users/{uid}. Deep per-element fcmTokens
+    // validation runs on create and in the owner update branch.
+    function isValidUser(data) {
+      let fields = [
+        'email', 'fullName', 'role', 'studentId', 'isActive',
+        'fcmTokens', 'authSyncStatus', 'authSyncError',
+        'lastAccessChangeAt', 'lastAccessChangeBy', 'lastAccessChangeReason',
+        'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isValidEmail(data.email)
+        && isValidString(data.fullName, 1, 120)
+        && (
+          (data.role == 'admin' && data.studentId == null)
+          || (data.role == 'student' && isValidId(data.studentId))
+        )
+        && data.isActive is bool
+        && data.fcmTokens is list
+        && data.fcmTokens.size() <= 10
+        && (
+          (data.authSyncStatus in ['synced', 'pending'] && data.authSyncError == null)
+          || (data.authSyncStatus == 'failed' && isValidString(data.authSyncError, 1, 300))
+        )
+        && (data.lastAccessChangeAt == null || data.lastAccessChangeAt is timestamp)
+        && (data.lastAccessChangeBy == null || isValidId(data.lastAccessChangeBy))
+        && (data.lastAccessChangeReason == null || isValidString(data.lastAccessChangeReason, 1, 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      let fields = [
+        'userId', 'studentNumber', 'firstName', 'lastName',
+        'email', 'phone', 'program', 'academicYear', 'isActive',
+        'installmentAuthorizationStatus', 'installmentAuthUpdatedAt',
+        'installmentAuthUpdatedBy', 'installmentAuthReason',
+        'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isValidId(data.userId)
+        && isValidString(data.studentNumber, 1, 50)
+        && isValidString(data.firstName, 1, 80)
+        && isValidString(data.lastName, 1, 80)
+        && isValidEmail(data.email)
+        && (data.phone == null || isValidString(data.phone, 1, 30))
+        && (data.program == null || isValidString(data.program, 1, 120))
+        && isValidString(data.academicYear, 1, 20)
+        && data.isActive is bool
+        && (
+          (
+            data.installmentAuthorizationStatus == 'not_authorized'
+            && data.installmentAuthUpdatedAt == null
+            && data.installmentAuthUpdatedBy == null
+            && data.installmentAuthReason == null
+          )
+          || (
+            data.installmentAuthorizationStatus in ['authorized', 'refused']
+            && data.installmentAuthUpdatedAt is timestamp
+            && isValidId(data.installmentAuthUpdatedBy)
+            && isValidString(data.installmentAuthReason, 1, 300)
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuthorizationLog(data) {
+      let fields = [
+        'previousStatus', 'newStatus', 'performedBy', 'performedAt', 'reason'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.previousStatus in ['not_authorized', 'authorized', 'refused']
+        && data.newStatus in ['authorized', 'refused']
+        && data.performedBy == request.auth.uid
+        && data.performedAt == request.time
+        && isValidString(data.reason, 1, 300);
+    }
+
+    function hasValidArchiveFields(data) {
+      return data.archivedAt is timestamp
+        && isValidId(data.archivedBy)
+        && isValidString(data.archiveReason, 1, 300);
+    }
+
+    function hasNullArchiveFields(data) {
+      return data.archivedAt == null
+        && data.archivedBy == null
+        && data.archiveReason == null;
+    }
+
+    function hasValidReactivationFields(data) {
+      return data.reactivatedAt is timestamp
+        && isValidId(data.reactivatedBy)
+        && isValidString(data.reactivationReason, 1, 300);
+    }
+
+    function hasNullReactivationFields(data) {
+      return data.reactivatedAt == null
+        && data.reactivatedBy == null
+        && data.reactivationReason == null;
+    }
+
+    function isValidTuitionFee(data) {
+      let fields = [
+        'studentId', 'studentUserId', 'label', 'academicYear',
+        'totalAmountCents', 'paidAmountCents', 'currency', 'dueDate',
+        'activeInstallmentPlanId',
+        'isArchived', 'archivedAt', 'archivedBy', 'archiveReason',
+        'reactivatedAt', 'reactivatedBy', 'reactivationReason', 'reactivationCount',
+        'createdBy', 'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isValidId(data.studentId)
+        && isValidId(data.studentUserId)
+        && isValidString(data.label, 1, 150)
+        && isValidString(data.academicYear, 1, 20)
+        && isPositiveCents(data.totalAmountCents)
+        && isNonNegativeCents(data.paidAmountCents)
+        && data.currency == 'EUR'
+        && data.dueDate is timestamp
+        && (data.activeInstallmentPlanId == null || isValidId(data.activeInstallmentPlanId))
+        && data.isArchived is bool
+        && data.reactivationCount is int
+        && data.reactivationCount >= 0
+        && data.reactivationCount <= 1000
+        && (
+          // Never archived
+          (
+            data.isArchived == false
+            && data.reactivationCount == 0
+            && hasNullArchiveFields(data)
+            && hasNullReactivationFields(data)
+          )
+          // Archived once (never reactivated)
+          || (
+            data.isArchived == true
+            && data.reactivationCount == 0
+            && hasValidArchiveFields(data)
+            && hasNullReactivationFields(data)
+          )
+          // Reactivated >= 1 time (both archive & reactivation audit preserved)
+          || (
+            data.reactivationCount > 0
+            && hasValidArchiveFields(data)
+            && hasValidReactivationFields(data)
+          )
+        )
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLifecycleLog(data) {
+      let fields = [
+        'action', 'performedBy', 'performedAt',
+        'reason', 'previousIsArchived', 'newIsArchived'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && (
+          (data.action == 'archived' && data.previousIsArchived == false && data.newIsArchived == true)
+          || (data.action == 'reactivated' && data.previousIsArchived == true && data.newIsArchived == false)
+        )
+        && data.performedBy == request.auth.uid
+        && data.performedAt == request.time
+        && isValidString(data.reason, 1, 300);
+    }
+
+    function isValidPayment(data, paymentId) {
+      let fields = [
+        'studentId', 'studentUserId', 'tuitionFeeId',
+        'installmentPlanId', 'installmentId',
+        'amountCents', 'currency', 'paidAt', 'method', 'reference',
+        'status', 'notes', 'receiptId', 'receiptStatus', 'recordedBy',
+        'cancelledAt', 'cancelledBy', 'cancellationReason',
+        'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isValidId(data.studentId)
+        && isValidId(data.studentUserId)
+        && isValidId(data.tuitionFeeId)
+        && (
+          (data.installmentPlanId == null && data.installmentId == null)
+          || (isValidId(data.installmentPlanId) && isValidId(data.installmentId))
+        )
+        && isPositiveCents(data.amountCents)
+        && data.currency == 'EUR'
+        && data.paidAt is timestamp
+        && data.method in ['bank_transfer', 'card', 'cash', 'check', 'other']
+        && isValidString(data.reference, 1, 100)
+        && (data.notes == null || isValidString(data.notes, 0, 500))
+        && data.receiptId == paymentId
+        && isValidId(data.recordedBy)
+        && (
+          (
+            data.status == 'validated'
+            && data.receiptStatus in ['pending', 'ready', 'failed']
+            && data.cancelledAt == null
+            && data.cancelledBy == null
+            && data.cancellationReason == null
+          )
+          || (
+            data.status == 'cancelled'
+            && data.receiptStatus == 'voided'
+            && data.cancelledAt is timestamp
+            && isValidId(data.cancelledBy)
+            && isValidString(data.cancellationReason, 1, 300)
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReceipt(data, receiptId) {
+      let fields = [
+        'receiptNumber', 'paymentId', 'paymentReference',
+        'studentId', 'studentUserId', 'amountCents', 'currency',
+        'status', 'pdfStoragePath', 'pdfUrl',
+        'generationAttempts', 'lastError', 'generatedAt',
+        'voidedAt', 'voidedBy', 'voidReason',
+        'issuedAt', 'issuedBy', 'updatedAt'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isValidString(data.receiptNumber, 1, 50)
+        && data.paymentId == receiptId
+        && isValidString(data.paymentReference, 1, 100)
+        && isValidId(data.studentId)
+        && isValidId(data.studentUserId)
+        && isPositiveCents(data.amountCents)
+        && data.currency == 'EUR'
+        && data.pdfStoragePath == ('receipts/' + data.studentUserId + '/' + receiptId + '.pdf')
+        && (data.pdfUrl == null || isValidHttpsUrl(data.pdfUrl))
+        && data.generationAttempts is int
+        && data.generationAttempts >= 0
+        && data.generationAttempts <= 1000
+        && (data.lastError == null || isValidString(data.lastError, 1, 300))
+        && (data.generatedAt == null || data.generatedAt is timestamp)
+        && (
+          (
+            data.status in ['pending', 'ready', 'failed']
+            && data.voidedAt == null
+            && data.voidedBy == null
+            && data.voidReason == null
+          )
+          || (
+            data.status == 'voided'
+            && data.voidedAt is timestamp
+            && isValidId(data.voidedBy)
+            && isValidString(data.voidReason, 1, 300)
+          )
+        )
+        && data.issuedAt is timestamp
+        && isValidId(data.issuedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInstallmentPlan(data) {
+      let fields = [
+        'studentId', 'studentUserId', 'tuitionFeeId',
+        'feeLabel', 'academicYear', 'currency',
+        'feeTotalAmountCents', 'initialFeePaidAmountCents',
+        'plannedAmountCents', 'paidAmountCents', 'installmentsCount',
+        'status', 'version', 'notes',
+        'suspendedAt', 'suspendedBy', 'suspensionReason',
+        'closedAt', 'closedBy', 'closeReason',
+        'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isValidId(data.studentId)
+        && isValidId(data.studentUserId)
+        && isValidId(data.tuitionFeeId)
+        && isValidString(data.feeLabel, 1, 150)
+        && isValidString(data.academicYear, 1, 20)
+        && data.currency == 'EUR'
+        && isPositiveCents(data.feeTotalAmountCents)
+        && isNonNegativeCents(data.initialFeePaidAmountCents)
+        && data.plannedAmountCents is int
+        && data.plannedAmountCents > 0
+        && data.plannedAmountCents <= 1000000000
+        && isNonNegativeCents(data.paidAmountCents)
+        && data.installmentsCount is int
+        && data.installmentsCount >= 1
+        && data.installmentsCount <= 24
+        && data.status in ['active', 'suspended', 'completed', 'closed']
+        && data.version is int
+        && data.version >= 1
+        && data.version <= 100000
+        && (data.notes == null || isValidString(data.notes, 0, 500))
+        && (data.suspendedAt == null || data.suspendedAt is timestamp)
+        && (data.suspendedBy == null || isValidId(data.suspendedBy))
+        && (data.suspensionReason == null || isValidString(data.suspensionReason, 1, 300))
+        && (data.closedAt == null || data.closedAt is timestamp)
+        && (data.closedBy == null || isValidId(data.closedBy))
+        && (data.closeReason == null || isValidString(data.closeReason, 1, 300))
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInstallmentPlanHistory(data) {
+      let fields = [
+        'action', 'version', 'performedBy', 'performedAt',
+        'reason', 'previousSnapshot', 'newSnapshot'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && data.action in ['created', 'updated', 'suspend', 'resume', 'close']
+        && data.version is int
+        && data.version >= 1
+        && data.version <= 100000
+        && data.performedBy == request.auth.uid
+        && data.performedAt == request.time
+        && isValidString(data.reason, 1, 300)
+        && (data.previousSnapshot == null || data.previousSnapshot is map)
+        && (data.newSnapshot == null || data.newSnapshot is map);
+    }
+
+    function isValidInstallment(data) {
+      let fields = [
+        'planId', 'studentId', 'studentUserId', 'tuitionFeeId',
+        'feeLabel', 'planStatus', 'sequenceNumber', 'label',
+        'amountCents', 'paidAmountCents', 'currency',
+        'dueDate', 'dueDateKey', 'status', 'paidAt',
+        'supersededAt', 'supersededByVersion',
+        'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isValidId(data.planId)
+        && isValidId(data.studentId)
+        && isValidId(data.studentUserId)
+        && isValidId(data.tuitionFeeId)
+        && isValidString(data.feeLabel, 1, 150)
+        && data.planStatus in ['active', 'suspended', 'completed', 'closed']
+        && data.sequenceNumber is int
+        && data.sequenceNumber >= 1
+        && data.sequenceNumber <= 24
+        && isValidString(data.label, 1, 120)
+        && isPositiveCents(data.amountCents)
+        && isNonNegativeCents(data.paidAmountCents)
+        && data.currency == 'EUR'
+        && data.dueDate is timestamp
+        && data.dueDateKey is string
+        && data.dueDateKey.size() == 10
+        && data.dueDateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.status in ['pending', 'partial', 'paid', 'superseded']
+        && (data.paidAt == null || data.paidAt is timestamp)
+        && (data.supersededAt == null || data.supersededAt is timestamp)
+        && (
+          data.supersededByVersion == null
+          || (
+            data.supersededByVersion is int
+            && data.supersededByVersion >= 1
+            && data.supersededByVersion <= 100000
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      let fields = [
+        'userId', 'title', 'body', 'type',
+        'relatedPaymentId', 'relatedTuitionFeeId',
+        'relatedInstallmentPlanId', 'relatedInstallmentId',
+        'isRead', 'readAt', 'createdAt'
+      ];
+      return hasRequiredFields(data, fields)
+        && hasOnlyAllowedFields(data, fields)
+        && isValidId(data.userId)
+        && isValidString(data.title, 1, 150)
+        && isValidString(data.body, 1, 500)
+        && data.type in [
+          'payment_recorded',
+          'payment_cancelled',
+          'receipt_ready',
+          'payment_reminder',
+          'installment_upcoming',
+          'installment_due_today',
+          'installment_overdue',
+          'installment_plan_updated'
+        ]
+        && (data.relatedPaymentId == null || isValidId(data.relatedPaymentId))
+        && (data.relatedTuitionFeeId == null || isValidId(data.relatedTuitionFeeId))
+        && (data.relatedInstallmentPlanId == null || isValidId(data.relatedInstallmentPlanId))
+        && (data.relatedInstallmentId == null || isValidId(data.relatedInstallmentId))
+        && (
+          (data.isRead == false && data.readAt == null)
+          || (data.isRead == true && data.readAt is timestamp)
+        )
+        && data.createdAt is timestamp;
+    }
+
+    // ===========================================================
+    // Cross-Document Helper
+    // ===========================================================
+
+    // Supports both pre-existing student docs and same-transaction creation.
+    function studentMatchesUser(studentId, studentUserId) {
+      let sPath = studentPath(studentId);
+      return existsAfter(sPath)
+        && 'userId' in getAfter(sPath).data
+        && getAfter(sPath).data.userId == studentUserId;
+    }
+
+    // ===========================================================
+    // 1. users/{uid}
+    // ===========================================================
+    match /users/{uid} {
+      // Signed-in user can read own doc (even if suspended) to inspect status;
+      // active admins can read any user.
+      allow get: if isOwner(uid) || isActiveAdmin();
+      allow list: if isActiveAdmin();
+
+      // Spark mode: active admins may provision new user docs.
+      allow create: if isActiveAdmin()
+        && isValidId(uid)
+        && isServerCreatedTimestamps(request.resource.data)
+        && isValidUser(request.resource.data)
+        && isValidFcmTokens(request.resource.data.fcmTokens);
+
+      // Three strictly isolated update paths (isValidUser runs at most ONCE):
+      //   1. Active owner (student or admin): ONLY fcmTokens + updatedAt.
+      //   2. Active admin on OWN doc: ONLY fullName + updatedAt (prevents self-demotion/self-disable).
+      //   3. Active admin on ANOTHER user (uid != request.auth.uid): profile & access
+      //      management (role, studentId, isActive, authSync*, lastAccessChange*, fullName);
+      //      email, fcmTokens, createdAt remain immutable.
+      allow update: if 'updatedAt' in request.resource.data
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            isOwner(uid)
+            && resource.data.isActive == true
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['fcmTokens', 'updatedAt'])
+            && 'fcmTokens' in request.resource.data
+            && isValidFcmTokens(request.resource.data.fcmTokens)
+          ) || (
+            isOwner(uid)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['fullName', 'updatedAt'])
+            && isActiveAdmin()
+          ) || (
+            !isOwner(uid)
+            && isActiveAdmin()
+            && areImmutableFieldsUnchanged(['email', 'fcmTokens', 'createdAt'])
+          )
+        )
+        && isValidUser(request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // ===========================================================
+    // 2. students/{studentId} (+ Append-Only Authorization Logs)
+    // ===========================================================
+    match /students/{studentId} {
+      // Student list queries MUST filter by: where('userId', isEqualTo: uid)
+      allow read: if isActiveAdmin()
+        || (isActiveStudent() && resource.data.userId == request.auth.uid);
+
+      // Spark mode: active admins may create student records.
+      allow create: if isActiveAdmin()
+        && isValidId(studentId)
+        && isValidStudent(request.resource.data)
+        && request.resource.data.installmentAuthorizationStatus == 'not_authorized'
+        && isServerCreatedTimestamps(request.resource.data);
+
+      // Spark mode: active admins may update profile & installment authorization.
+      // userId, email, and createdAt remain strictly immutable.
+      allow update: if isActiveAdmin()
+        && isValidStudent(request.resource.data)
+        && areImmutableFieldsUnchanged(['userId', 'email', 'createdAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+
+      // Append-only installment authorization decision audit trail.
+      match /authorization_logs/{logId} {
+        allow read: if isActiveAdmin();
+        allow create: if isActiveAdmin()
+          && isValidId(logId)
+          && isValidAuthorizationLog(request.resource.data);
+        allow update, delete: if false;
+      }
+    }
+
+    // ===========================================================
+    // 3. tuition_fees/{feeId} (+ Append-Only Lifecycle Audit Logs)
+    // ===========================================================
+    match /tuition_fees/{feeId} {
+      // Student list queries MUST filter by: where('studentUserId', isEqualTo: uid)
+      allow read: if isActiveAdmin()
+        || (isActiveStudent() && resource.data.studentUserId == request.auth.uid);
+
+      allow create: if isActiveAdmin()
+        && isValidId(feeId)
+        && isValidTuitionFee(request.resource.data)
+        && request.resource.data.paidAmountCents == 0
+        && request.resource.data.activeInstallmentPlanId == null
+        && request.resource.data.isArchived == false
+        && request.resource.data.reactivationCount == 0
+        && request.resource.data.createdBy == request.auth.uid
+        && isServerCreatedTimestamps(request.resource.data)
+        && studentMatchesUser(request.resource.data.studentId, request.resource.data.studentUserId);
+
+      // Spark mode: active admins may update metadata, paidAmountCents (via atomic
+      // payment transactions), activeInstallmentPlanId, and archive/reactivation fields.
+      allow update: if isActiveAdmin()
+        && isValidTuitionFee(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'studentId', 'studentUserId', 'currency', 'createdBy', 'createdAt'
+        ])
+        && request.resource.data.reactivationCount >= resource.data.reactivationCount
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+
+      // Append-only lifecycle audit history.
+      match /lifecycle_logs/{logId} {
+        allow read: if isActiveAdmin();
+        allow create: if isActiveAdmin()
+          && isValidId(logId)
+          && isValidLifecycleLog(request.resource.data);
+        allow update, delete: if false;
+      }
+    }
+
+    // ===========================================================
+    // 4. payments/{paymentId}
+    // ===========================================================
+    match /payments/{paymentId} {
+      // Student list queries MUST filter by: where('studentUserId', isEqualTo: uid)
+      allow read: if isActiveAdmin()
+        || (isActiveStudent() && resource.data.studentUserId == request.auth.uid);
+
+      // Spark mode: active admins may record validated payments.
+      allow create: if isActiveAdmin()
+        && isValidId(paymentId)
+        && isValidPayment(request.resource.data, paymentId)
+        && request.resource.data.status == 'validated'
+        && request.resource.data.recordedBy == request.auth.uid
+        && isServerCreatedTimestamps(request.resource.data);
+
+      // Spark mode: all financial & audit fields remain immutable. Only two
+      // transitions from 'validated' are permitted: receiptStatus update or
+      // terminal cancellation ('validated' -> 'cancelled' + receiptStatus 'voided').
+      allow update: if isActiveAdmin()
+        && resource.data.status == 'validated'
+        && areImmutableFieldsUnchanged([
+          'studentId', 'studentUserId', 'tuitionFeeId',
+          'installmentPlanId', 'installmentId',
+          'amountCents', 'currency', 'paidAt', 'method',
+          'reference', 'notes', 'receiptId', 'recordedBy', 'createdAt'
+        ])
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            request.resource.data.status == 'validated'
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['receiptStatus', 'updatedAt'])
+          )
+          || (
+            request.resource.data.status == 'cancelled'
+            && request.resource.data.receiptStatus == 'voided'
+            && request.resource.data.cancelledAt == request.time
+            && request.resource.data.cancelledBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly([
+                   'status', 'receiptStatus', 'cancelledAt',
+                   'cancelledBy', 'cancellationReason', 'updatedAt'
+                 ])
+          )
+        )
+        && isValidPayment(request.resource.data, paymentId);
+
+      allow delete: if false;
+    }
+
+    // ===========================================================
+    // 5. receipts/{receiptId} (1-to-1 with payments/{paymentId})
+    // ===========================================================
+    match /receipts/{receiptId} {
+      // Student list queries MUST filter by: where('studentUserId', isEqualTo: uid)
+      allow read: if isActiveAdmin()
+        || (isActiveStudent() && resource.data.studentUserId == request.auth.uid);
+
+      // Spark mode: active admins may create receipts paired with a payment.
+      allow create: if isActiveAdmin()
+        && isValidId(receiptId)
+        && isValidReceipt(request.resource.data, receiptId)
+        && request.resource.data.status in ['pending', 'ready', 'failed']
+        && request.resource.data.issuedBy == request.auth.uid
+        && request.resource.data.issuedAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      // Spark mode: core financial & identity fields remain immutable. Only
+      // generation-state updates or terminal voiding are allowed while non-voided.
+      allow update: if isActiveAdmin()
+        && resource.data.status != 'voided'
+        && areImmutableFieldsUnchanged([
+          'receiptNumber', 'paymentId', 'paymentReference',
+          'studentId', 'studentUserId', 'amountCents', 'currency',
+          'pdfStoragePath', 'issuedAt', 'issuedBy'
+        ])
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            request.resource.data.status in ['ready', 'failed']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly([
+                   'status', 'pdfUrl', 'generationAttempts',
+                   'lastError', 'generatedAt', 'updatedAt'
+                 ])
+          )
+          || (
+            request.resource.data.status == 'voided'
+            && request.resource.data.voidedAt == request.time
+            && request.resource.data.voidedBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'voidedAt', 'voidedBy', 'voidReason', 'updatedAt'])
+          )
+        )
+        && isValidReceipt(request.resource.data, receiptId);
+
+      allow delete: if false;
+    }
+
+    // ===========================================================
+    // 6. installment_plans/{planId} (+ Append-Only History)
+    // ===========================================================
+    match /installment_plans/{planId} {
+      // Student list queries MUST filter by: where('studentUserId', isEqualTo: uid)
+      allow read: if isActiveAdmin()
+        || (isActiveStudent() && resource.data.studentUserId == request.auth.uid);
+
+      // Spark mode: active admins may create installment plans.
+      allow create: if isActiveAdmin()
+        && isValidId(planId)
+        && isValidInstallmentPlan(request.resource.data)
+        && request.resource.data.status == 'active'
+        && request.resource.data.version == 1
+        && request.resource.data.paidAmountCents == 0
+        && request.resource.data.installmentsCount >= 2
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid
+        && isServerCreatedTimestamps(request.resource.data);
+
+      // Spark mode: active admins may update plan schedule/status/paid totals.
+      allow update: if isActiveAdmin()
+        && isValidInstallmentPlan(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'studentId', 'studentUserId', 'tuitionFeeId',
+          'currency', 'initialFeePaidAmountCents', 'createdBy', 'createdAt'
+        ])
+        && request.resource.data.version >= resource.data.version
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+
+      // Append-only installment plan modification/status history.
+      match /history/{entryId} {
+        allow read: if isActiveAdmin();
+        allow create: if isActiveAdmin()
+          && isValidId(entryId)
+          && isValidInstallmentPlanHistory(request.resource.data);
+        allow update, delete: if false;
+      }
+    }
+
+    // ===========================================================
+    // 7. installments/{installmentId}
+    // ===========================================================
+    match /installments/{installmentId} {
+      // Student list queries MUST filter by: where('studentUserId', isEqualTo: uid)
+      allow read: if isActiveAdmin()
+        || (isActiveStudent() && resource.data.studentUserId == request.auth.uid);
+
+      // Spark mode: active admins may create installment rows.
+      allow create: if isActiveAdmin()
+        && isValidId(installmentId)
+        && isValidInstallment(request.resource.data)
+        && request.resource.data.paidAmountCents == 0
+        && request.resource.data.status == 'pending'
+        && isServerCreatedTimestamps(request.resource.data);
+
+      // Spark mode: active admins may update installment schedule/payments/status.
+      allow update: if isActiveAdmin()
+        && isValidInstallment(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'planId', 'studentId', 'studentUserId', 'tuitionFeeId',
+          'currency', 'createdAt'
+        ])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ===========================================================
+    // 8. installment_notification_dispatches/{dispatchId} — Server-Only
+    // ===========================================================
+    match /installment_notification_dispatches/{dispatchId} {
+      // Server-only idempotency ledger for scheduled installment reminders.
+      allow read, write: if false;
+    }
+
+    // ===========================================================
+    // 9. system_security/{docId} — Server-Only Concurrency / Registry
+    // ===========================================================
+    match /system_security/{docId} {
+      // Reserved for server-only Admin SDK documents (e.g. admin_registry).
+      allow read, write: if false;
+    }
+
+    // ===========================================================
+    // 10. notifications/{notificationId}
+    // ===========================================================
+    match /notifications/{notificationId} {
+      // Active admins may read any notification (including their own);
+      // active student list queries MUST filter by: where('userId', isEqualTo: uid)
+      allow read: if isActiveAdmin()
+        || (isActiveStudent() && resource.data.userId == request.auth.uid);
+
+      // Spark mode: active admins may create unread notifications for users.
+      allow create: if isActiveAdmin()
+        && isValidId(notificationId)
+        && isValidNotification(request.resource.data)
+        && request.resource.data.isRead == false
+        && request.resource.data.readAt == null
+        && request.resource.data.createdAt == request.time;
+
+      // Only the active recipient (admin or student) may mark an unread
+      // notification as read once (isRead: false -> true, readAt: serverTimestamp).
+      allow update: if isOwner(resource.data.userId)
+        && resource.data.isRead == false
+        && 'isRead' in request.resource.data
+        && request.resource.data.isRead == true
+        && 'readAt' in request.resource.data
+        && request.resource.data.readAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['isRead', 'readAt'])
+        && areImmutableFieldsUnchanged([
+          'userId', 'title', 'body', 'type',
+          'relatedPaymentId', 'relatedTuitionFeeId',
+          'relatedInstallmentPlanId', 'relatedInstallmentId',
+          'createdAt'
+        ])
+        && (isActiveAdmin() || isActiveStudent())
+        && isValidNotification(request.resource.data);
+
+      // Notification audit trail is preserved; deletion is forbidden.
+      allow delete: if false;
+    }
+
+    // ===========================================================
+    // 11. Catch-All Default Deny
+    // ===========================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
