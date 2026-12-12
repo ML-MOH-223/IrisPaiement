@@ -82,37 +82,80 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         .where((AppUser u) => u.authSyncStatus == AuthSyncStatus.failed)
         .length;
 
-    final Map<String, Student> studentMap = <String, Student>{
-      for (final Student s in students) s.id: s,
-    };
     final Map<String, List<TuitionFee>> feesByStudent =
         <String, List<TuitionFee>>{};
     for (final TuitionFee f in fees) {
       feesByStudent.putIfAbsent(f.studentId, () => <TuitionFee>[]).add(f);
     }
 
-    final List<_StudentRecoveryRank> rankedStudents = students
-        .where((Student s) => s.isActive)
-        .map((Student s) {
-          final TuitionBalanceSummary stSummary = TuitionCalculator.compute(
-            fees: feesByStudent[s.id] ?? const <TuitionFee>[],
-          );
-          return _StudentRecoveryRank(student: s, summary: stSummary);
-        })
-        .toList(growable: false)
-      ..sort((_StudentRecoveryRank a, _StudentRecoveryRank b) {
-        final int rateCmp = b.summary.completionRate.compareTo(
-          a.summary.completionRate,
-        );
-        if (rateCmp != 0) {
-          return rateCmp;
-        }
-        return b.summary.paidAmountCents.compareTo(a.summary.paidAmountCents);
-      });
+    final DateTime now = DateTime.now();
+    final Set<String> overdueInstallmentStudentIds = <String>{};
+    for (final InstallmentItem item in installments) {
+      if (!item.isSuperseded && item.isOverdueAt(now)) {
+        overdueInstallmentStudentIds.add(item.studentId);
+      }
+    }
 
-    final List<Payment> recentPayments = payments.take(6).toList(
-      growable: false,
-    );
+    int upToDateStudentsCount = 0;
+    int notUpToDateStudentsCount = 0;
+    int overdueStudentsCount = 0;
+    final Map<String, _ProgramAgg> programAggs = <String, _ProgramAgg>{};
+
+    for (final Student s in students) {
+      if (!s.isActive) {
+        continue;
+      }
+      final String rawProg = (s.program ?? '').trim();
+      final String progLabel = rawProg.isEmpty ? 'Sans filière' : rawProg;
+      final TuitionBalanceSummary stSummary = TuitionCalculator.compute(
+        fees: feesByStudent[s.id] ?? const <TuitionFee>[],
+      );
+      final bool isOverdue =
+          stSummary.overdueFeesCount > 0 ||
+          overdueInstallmentStudentIds.contains(s.id);
+      final bool isUpToDate =
+          !isOverdue &&
+          stSummary.totalAmountCents > 0 &&
+          stSummary.remainingAmountCents == 0;
+      if (isOverdue) {
+        overdueStudentsCount++;
+      }
+      if (isUpToDate) {
+        upToDateStudentsCount++;
+      } else {
+        notUpToDateStudentsCount++;
+      }
+
+      final _ProgramAgg agg = programAggs.putIfAbsent(
+        progLabel,
+        () => _ProgramAgg(label: progLabel),
+      );
+      agg.studentsCount++;
+      agg.totalBilledCents += stSummary.totalAmountCents;
+      agg.totalPaidCents += stSummary.paidAmountCents;
+      if (isOverdue) {
+        agg.overdueCount++;
+      }
+    }
+
+    final List<_ProgramRecoveryStat> programStats = programAggs.values
+        .map(
+          (_ProgramAgg a) => _ProgramRecoveryStat(
+            label: a.label,
+            studentsCount: a.studentsCount,
+            overdueCount: a.overdueCount,
+            totalBilledCents: a.totalBilledCents,
+            totalPaidCents: a.totalPaidCents,
+          ),
+        )
+        .toList(growable: true)
+      ..sort((_ProgramRecoveryStat a, _ProgramRecoveryStat b) {
+        final int billedCmp = b.totalBilledCents.compareTo(a.totalBilledCents);
+        if (billedCmp != 0) {
+          return billedCmp;
+        }
+        return b.studentsCount.compareTo(a.studentsCount);
+      });
 
     Future<void> openNewPayment() async {
       final RecordPaymentResult? res = await showRecordPaymentDialog(
@@ -323,27 +366,27 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                             children: <Widget>[
                               Expanded(
                                 flex: 11,
-                                child: _RecentPaymentsEventsCard(
-                                  payments: recentPayments,
-                                  studentMap: studentMap,
+                                child: _ProgramRecoveryOverviewCard(
+                                  stats: programStats,
                                   fitViewport: true,
                                   onViewAll: () =>
-                                      context.go('/admin/payments'),
-                                  onTapPayment: (Payment p) => context.push(
-                                    '/admin/students/${p.studentId}',
-                                  ),
+                                      context.go('/admin/students'),
                                 ),
                               ),
                               const SizedBox(width: 14),
                               Expanded(
                                 flex: 10,
-                                child: _TopRecoveryPodiumCard(
-                                  rankedStudents: rankedStudents,
-                                  activePlansCount: activePlansCount,
+                                child: _FinancialStatusSummaryCard(
+                                  activeStudentsCount: activeStudentsCount,
+                                  upToDateCount: upToDateStudentsCount,
+                                  notUpToDateCount: notUpToDateStudentsCount,
+                                  overdueCount: overdueStudentsCount,
+                                  programsCount: programStats.length,
+                                  remainingAmountCents:
+                                      summary.remainingAmountCents,
                                   fitViewport: true,
-                                  onOpenStudent: (String id) =>
-                                      context.push('/admin/students/$id'),
-                                  onCreateStudent: openNewStudent,
+                                  onOpenStudents: () =>
+                                      context.go('/admin/students'),
                                   onOpenInstallments: () =>
                                       context.go('/admin/installments'),
                                 ),
@@ -411,22 +454,21 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                       fitViewport: false,
                     ),
                     const SizedBox(height: 14),
-                    _RecentPaymentsEventsCard(
-                      payments: recentPayments,
-                      studentMap: studentMap,
+                    _ProgramRecoveryOverviewCard(
+                      stats: programStats,
                       fitViewport: false,
-                      onViewAll: () => context.go('/admin/payments'),
-                      onTapPayment: (Payment p) =>
-                          context.push('/admin/students/${p.studentId}'),
+                      onViewAll: () => context.go('/admin/students'),
                     ),
                     const SizedBox(height: 14),
-                    _TopRecoveryPodiumCard(
-                      rankedStudents: rankedStudents,
-                      activePlansCount: activePlansCount,
+                    _FinancialStatusSummaryCard(
+                      activeStudentsCount: activeStudentsCount,
+                      upToDateCount: upToDateStudentsCount,
+                      notUpToDateCount: notUpToDateStudentsCount,
+                      overdueCount: overdueStudentsCount,
+                      programsCount: programStats.length,
+                      remainingAmountCents: summary.remainingAmountCents,
                       fitViewport: false,
-                      onOpenStudent: (String id) =>
-                          context.push('/admin/students/$id'),
-                      onCreateStudent: openNewStudent,
+                      onOpenStudents: () => context.go('/admin/students'),
                       onOpenInstallments: () =>
                           context.go('/admin/installments'),
                     ),
@@ -439,16 +481,6 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       ),
     );
   }
-}
-
-class _StudentRecoveryRank {
-  const _StudentRecoveryRank({
-    required this.student,
-    required this.summary,
-  });
-
-  final Student student;
-  final TuitionBalanceSummary summary;
 }
 
 /// Carte Calendrier 12 mois adaptative (sans scroll en mode plein-viewport).
@@ -1078,82 +1110,134 @@ class _BarChart3DPainter extends CustomPainter {
   }
 }
 
-/// Carte inférieure gauche : Derniers paiements avec bouton contour vert « Voir tout »
-/// et défilement interne uniquement si la liste dépasse la hauteur disponible.
-class _RecentPaymentsEventsCard extends StatelessWidget {
-  const _RecentPaymentsEventsCard({
-    required this.payments,
-    required this.studentMap,
-    required this.fitViewport,
-    required this.onViewAll,
-    required this.onTapPayment,
+class _ProgramAgg {
+  _ProgramAgg({required this.label});
+
+  final String label;
+  int studentsCount = 0;
+  int overdueCount = 0;
+  int totalBilledCents = 0;
+  int totalPaidCents = 0;
+}
+
+class _ProgramRecoveryStat {
+  const _ProgramRecoveryStat({
+    required this.label,
+    required this.studentsCount,
+    required this.overdueCount,
+    required this.totalBilledCents,
+    required this.totalPaidCents,
   });
 
-  final List<Payment> payments;
-  final Map<String, Student> studentMap;
+  final String label;
+  final int studentsCount;
+  final int overdueCount;
+  final int totalBilledCents;
+  final int totalPaidCents;
+
+  double get completionRate => totalBilledCents <= 0
+      ? 0.0
+      : (totalPaidCents / totalBilledCents).clamp(0.0, 1.0);
+}
+
+/// Carte analytique exécutive : avancement du recouvrement par filière.
+/// Remplace la liste individuelle de paiements pour rester lisible à grande échelle.
+class _ProgramRecoveryOverviewCard extends StatelessWidget {
+  const _ProgramRecoveryOverviewCard({
+    required this.stats,
+    required this.fitViewport,
+    required this.onViewAll,
+  });
+
+  final List<_ProgramRecoveryStat> stats;
   final bool fitViewport;
   final VoidCallback onViewAll;
-  final ValueChanged<Payment> onTapPayment;
 
-  Widget _buildRow(BuildContext context, Payment payment) {
+  Widget _buildRow(BuildContext context, _ProgramRecoveryStat stat) {
     final ThemeData theme = Theme.of(context);
+    final int pct = (stat.completionRate * 100).round();
+    final Color barColor = stat.overdueCount > 0
+        ? AppColors.error
+        : pct >= 100
+        ? AdminWebColors.accentEmerald
+        : AppColors.secondary;
+
     return InkWell(
-      onTap: () => onTapPayment(payment),
-      borderRadius: BorderRadius.circular(8),
+      onTap: onViewAll,
+      borderRadius: BorderRadius.circular(10),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-        child: Row(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: payment.isValidated
-                    ? AdminWebColors.accentEmerald
-                    : AppColors.textMuted,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    studentMap[payment.studentId]?.fullName ?? 'Étudiant',
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: barColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    stat.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: AppColors.textPrimary,
                       fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
+                      fontSize: 13,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    '${payment.method.label} • Réf. ${payment.reference} • ${AppDateFormatter.formatDate(payment.paidAt)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.textMuted,
-                      fontSize: 11.5,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${stat.studentsCount} étud.',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppColors.textMuted,
+                    fontWeight: FontWeight.w600,
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  '$pct %',
+                  style: AppTextStyles.amountSmall(
+                    context,
+                    color: barColor,
+                  ).copyWith(fontSize: 12.5),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            Text(
-              CurrencyFormatter.formatCents(payment.amountCents),
-              style: AppTextStyles.amountSmall(
-                context,
-                color: payment.isValidated
-                    ? AdminWebColors.accentEmerald
-                    : AppColors.textMuted,
-              ).copyWith(
-                decoration: payment.isCancelled
-                    ? TextDecoration.lineThrough
-                    : null,
-              ),
+            const SizedBox(height: 6),
+            Row(
+              children: <Widget>[
+                const SizedBox(width: 17),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: stat.completionRate,
+                      minHeight: 6,
+                      backgroundColor: const Color(0xFFEDF1F7),
+                      valueColor: AlwaysStoppedAnimation<Color>(barColor),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  stat.totalBilledCents > 0
+                      ? '${CurrencyFormatter.formatCents(stat.totalPaidCents)} / ${CurrencyFormatter.formatCents(stat.totalBilledCents)}'
+                      : 'Non facturé',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -1166,15 +1250,12 @@ class _RecentPaymentsEventsCard extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
 
     return AdminWebSectionCard(
-      title: 'Derniers paiements',
+      title: 'Recouvrement par filière',
       expandChild: fitViewport,
       trailing: OutlinedButton(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AdminWebColors.accentEmerald,
-          side: const BorderSide(
-            color: AdminWebColors.accentEmerald,
-            width: 1.2,
-          ),
+          foregroundColor: AppColors.primary,
+          side: const BorderSide(color: AppColors.border, width: 1.2),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.pill),
           ),
@@ -1183,31 +1264,33 @@ class _RecentPaymentsEventsCard extends StatelessWidget {
         ),
         onPressed: onViewAll,
         child: const Text(
-          'Voir tout',
+          'Voir filières',
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ),
       padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
-      child: payments.isEmpty
+      child: stats.isEmpty
           ? Center(
               child: Text(
-                'Aucun paiement enregistré pour le moment.',
+                'Aucune filière enregistrée pour le moment.',
                 style: theme.textTheme.bodyMedium,
                 textAlign: TextAlign.center,
               ),
             )
           : fitViewport
           ? ListView.separated(
-              itemCount: payments.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemCount: stats.length,
+              separatorBuilder: (_, _) =>
+                  const Divider(height: 1, color: Color(0xFFF1F4F9)),
               itemBuilder: (BuildContext context, int i) =>
-                  _buildRow(context, payments[i]),
+                  _buildRow(context, stats[i]),
             )
           : Column(
               children: <Widget>[
-                for (int i = 0; i < payments.length; i++) ...<Widget>[
-                  if (i > 0) const Divider(height: 1),
-                  _buildRow(context, payments[i]),
+                for (int i = 0; i < stats.length; i++) ...<Widget>[
+                  if (i > 0)
+                    const Divider(height: 1, color: Color(0xFFF1F4F9)),
+                  _buildRow(context, stats[i]),
                 ],
               ],
             ),
@@ -1215,22 +1298,29 @@ class _RecentPaymentsEventsCard extends StatelessWidget {
   }
 }
 
-/// Carte inférieure droite abritant les 3 cartes podium colorées adaptatives à toute hauteur.
-class _TopRecoveryPodiumCard extends StatelessWidget {
-  const _TopRecoveryPodiumCard({
-    required this.rankedStudents,
-    required this.activePlansCount,
+/// Carte inférieure droite : synthèse globale (À jour / Non à jour / En retard)
+/// adaptée à tout volume d'étudiants, sans lister d'étudiants individuels.
+class _FinancialStatusSummaryCard extends StatelessWidget {
+  const _FinancialStatusSummaryCard({
+    required this.activeStudentsCount,
+    required this.upToDateCount,
+    required this.notUpToDateCount,
+    required this.overdueCount,
+    required this.programsCount,
+    required this.remainingAmountCents,
     required this.fitViewport,
-    required this.onOpenStudent,
-    required this.onCreateStudent,
+    required this.onOpenStudents,
     required this.onOpenInstallments,
   });
 
-  final List<_StudentRecoveryRank> rankedStudents;
-  final int activePlansCount;
+  final int activeStudentsCount;
+  final int upToDateCount;
+  final int notUpToDateCount;
+  final int overdueCount;
+  final int programsCount;
+  final int remainingAmountCents;
   final bool fitViewport;
-  final ValueChanged<String> onOpenStudent;
-  final VoidCallback onCreateStudent;
+  final VoidCallback onOpenStudents;
   final VoidCallback onOpenInstallments;
 
   static const List<List<Color>> _cardGradients = <List<Color>>[
@@ -1239,57 +1329,43 @@ class _TopRecoveryPodiumCard extends StatelessWidget {
     <Color>[Color(0xFFFDC500), Color(0xFFE5AE00)],
   ];
 
-  static const List<String> _ranks = <String>['1er', '2e', '3e'];
-
   @override
   Widget build(BuildContext context) {
-    final List<Widget> tiles = <Widget>[];
+    final int upToDatePct = activeStudentsCount == 0
+        ? 0
+        : ((upToDateCount / activeStudentsCount) * 100).round();
 
-    for (int i = 0; i < 3; i++) {
-      final List<Color> colors = _cardGradients[i];
-      final bool darkFg = i == 2;
-      if (i < rankedStudents.length) {
-        final _StudentRecoveryRank item = rankedStudents[i];
-        final int pct = (item.summary.completionRate * 100).round();
-        tiles.add(
-          _VibrantPodiumTile(
-            gradientColors: colors,
-            darkForeground: darkFg,
-            initials: item.student.initials,
-            title: item.student.fullName,
-            bigMetric: '$pct %',
-            badgeLabel: item.summary.remainingAmountCents == 0
-                ? '${_ranks[i]} • Soldé'
-                : '${_ranks[i]} • ${CurrencyFormatter.formatCents(item.summary.remainingAmountCents)}',
-            onTap: () => onOpenStudent(item.student.id),
-          ),
-        );
-      } else if (i == 1) {
-        tiles.add(
-          _VibrantPodiumTile(
-            gradientColors: colors,
-            darkForeground: darkFg,
-            icon: Icons.calendar_month_rounded,
-            title: 'Échéanciers',
-            bigMetric: '$activePlansCount',
-            badgeLabel: 'Voir plans',
-            onTap: onOpenInstallments,
-          ),
-        );
-      } else {
-        tiles.add(
-          _VibrantPodiumTile(
-            gradientColors: colors,
-            darkForeground: darkFg,
-            icon: Icons.person_add_alt_1_rounded,
-            title: 'Inscription',
-            bigMetric: '+1',
-            badgeLabel: 'Ajouter',
-            onTap: onCreateStudent,
-          ),
-        );
-      }
-    }
+    final List<Widget> tiles = <Widget>[
+      _VibrantPodiumTile(
+        gradientColors: _cardGradients[0],
+        icon: Icons.verified_rounded,
+        title: 'Étudiants à jour',
+        bigMetric: '$upToDateCount',
+        badgeLabel: '$upToDatePct % des actifs',
+        onTap: onOpenStudents,
+      ),
+      _VibrantPodiumTile(
+        gradientColors: _cardGradients[1],
+        icon: Icons.pending_actions_rounded,
+        title: 'Non à jour',
+        bigMetric: '$notUpToDateCount',
+        badgeLabel: remainingAmountCents > 0
+            ? CurrencyFormatter.formatCents(remainingAmountCents)
+            : 'Par filière',
+        onTap: onOpenStudents,
+      ),
+      _VibrantPodiumTile(
+        gradientColors: _cardGradients[2],
+        darkForeground: true,
+        icon: overdueCount > 0
+            ? Icons.warning_amber_rounded
+            : Icons.school_rounded,
+        title: overdueCount > 0 ? 'En retard' : 'Filières actives',
+        bigMetric: overdueCount > 0 ? '$overdueCount' : '$programsCount',
+        badgeLabel: overdueCount > 0 ? 'Relancer' : 'Voir filières',
+        onTap: overdueCount > 0 ? onOpenInstallments : onOpenStudents,
+      ),
+    ];
 
     final Widget rowOfTiles = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1338,14 +1414,12 @@ class _VibrantPodiumTile extends StatefulWidget {
     required this.badgeLabel,
     required this.onTap,
     this.darkForeground = false,
-    this.initials,
-    this.icon,
+    required this.icon,
   });
 
   final List<Color> gradientColors;
   final bool darkForeground;
-  final String? initials;
-  final IconData? icon;
+  final IconData icon;
   final String title;
   final String bigMetric;
   final String badgeLabel;
@@ -1462,20 +1536,11 @@ class _VibrantPodiumTileState extends State<_VibrantPodiumTile> {
                               ],
                             ),
                             alignment: Alignment.center,
-                            child: widget.initials != null
-                                ? Text(
-                                    widget.initials!,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      color: avatarFg,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: tight ? 13 : 15,
-                                    ),
-                                  )
-                                : Icon(
-                                    widget.icon,
-                                    size: tight ? 20 : 23,
-                                    color: avatarFg,
-                                  ),
+                            child: Icon(
+                              widget.icon,
+                              size: tight ? 20 : 23,
+                              color: avatarFg,
+                            ),
                           ),
                           Flexible(
                             child: Column(

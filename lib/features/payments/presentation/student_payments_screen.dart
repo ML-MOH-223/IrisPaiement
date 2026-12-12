@@ -129,15 +129,19 @@ class StudentPaymentsScreen extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(width: 10),
-                          Flexible(
-                            flex: 0,
-                            child: Text(
-                              CurrencyFormatter.formatCents(
-                                totalValidatedCents,
-                              ),
-                              style: AppTextStyles.amountLarge(
-                                context,
-                                color: semantic.paymentValidated,
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 126),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                CurrencyFormatter.formatCents(
+                                  totalValidatedCents,
+                                ),
+                                style: AppTextStyles.amountLarge(
+                                  context,
+                                  color: semantic.paymentValidated,
+                                ),
                               ),
                             ),
                           ),

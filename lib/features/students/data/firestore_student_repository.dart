@@ -123,6 +123,7 @@ class FirestoreStudentRepository implements StudentRepository {
           'role': UserRole.student.value,
           'studentId': studentRef.id,
           'isActive': true,
+          'mustChangePassword': true,
           'fcmTokens': const <String>[],
           'authSyncStatus': 'synced',
           'authSyncError': null,

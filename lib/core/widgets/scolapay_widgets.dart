@@ -185,55 +185,7 @@ class ScolaPaySideMenu extends StatelessWidget {
                     tooltip: isPersistent ? 'Replier le menu' : 'Fermer',
                     onTap: onClose,
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: AppGradients.brandMark,
-                            borderRadius: BorderRadius.circular(AppRadii.pill),
-                            boxShadow: <BoxShadow>[
-                              BoxShadow(
-                                color: AppColors.primary.withValues(alpha: 0.2),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              const IrisLogo.horizontal(height: 15),
-                              Container(
-                                width: 1,
-                                height: 12,
-                                margin: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                color: Colors.white.withValues(alpha: 0.25),
-                              ),
-                              Text(
-                                badgeLabel,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
+                  const Spacer(),
                   _CircularMenuActionButton(
                     icon: Icons.notifications_none_rounded,
                     tooltip: 'Notifications',
@@ -649,66 +601,145 @@ class FloatingPillNavBar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
+  static const double _barHeight = 68;
+  static const double _topOverflow = 22;
+  static const double _circleSize = 52;
+
   @override
   Widget build(BuildContext context) {
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final ThemeData theme = Theme.of(context);
     final double screenWidth = MediaQuery.sizeOf(context).width;
+    final bool isVeryNarrow = screenWidth < 360;
     final bool isCompact = screenWidth < 430;
+    final int safeIndex = selectedIndex.clamp(0, items.length - 1);
 
     return SafeArea(
       top: false,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
-          isCompact ? 12 : 20,
-          6,
-          isCompact ? 12 : 20,
-          14,
+          isVeryNarrow ? 8 : (isCompact ? 12 : 20),
+          0,
+          isVeryNarrow ? 8 : (isCompact ? 12 : 20),
+          12,
         ),
         child: Center(
           heightFactor: 1,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: Container(
-              height: 68,
-              padding: EdgeInsets.symmetric(
-                horizontal: isCompact ? 6 : 10,
-                vertical: 7,
-              ),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(AppRadii.pill),
-                border: Border.all(
-                  color: AppColors.borderSubtle,
-                  width: 1,
-                ),
-                boxShadow: <BoxShadow>[
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.11),
-                    blurRadius: 28,
-                    offset: const Offset(0, 10),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final double barWidth = constraints.maxWidth;
+                final double itemWidth = barWidth / items.length;
+                final double targetCenterX =
+                    (safeIndex + 0.5) * itemWidth;
+
+                return SizedBox(
+                  height: _barHeight + _topOverflow,
+                  width: barWidth,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: targetCenterX),
+                    duration: const Duration(milliseconds: 280),
+                    curve: Curves.easeOutCubic,
+                    builder: (BuildContext context, double notchX, _) {
+                      return Stack(
+                        clipBehavior: Clip.none,
+                        children: <Widget>[
+                          // Barre blanche arrondie avec encoche courbe animée
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            top: _topOverflow,
+                            height: _barHeight,
+                            child: CustomPaint(
+                              painter: _CurvedNotchedBarPainter(
+                                notchCenterX: notchX,
+                                notchWidth: (itemWidth * 0.92).clamp(64.0, 84.0),
+                                notchDepth: 28,
+                                cornerRadius: 22,
+                              ),
+                            ),
+                          ),
+
+                          // Cercle actif flottant dans le berceau courbé
+                          Positioned(
+                            left: notchX - (_circleSize / 2),
+                            top: 2,
+                            child: IgnorePointer(
+                              child: Container(
+                                width: _circleSize,
+                                height: _circleSize,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: AppColors.surface,
+                                  border: Border.all(
+                                    color: AppColors.secondary.withValues(
+                                      alpha: 0.28,
+                                    ),
+                                    width: 1.5,
+                                  ),
+                                  boxShadow: <BoxShadow>[
+                                    BoxShadow(
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.16,
+                                      ),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 6),
+                                    ),
+                                  ],
+                                ),
+                                child: Center(
+                                  child: Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: AppColors.secondaryContainer,
+                                      border: Border.all(
+                                        color: AppColors.secondary,
+                                        width: 1.8,
+                                      ),
+                                    ),
+                                    child: Icon(
+                                      items[safeIndex].selectedIcon,
+                                      size: 21,
+                                      color: AppColors.secondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          // Zones cliquables & libellés alignés
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            top: _topOverflow,
+                            height: _barHeight,
+                            child: Row(
+                              children: <Widget>[
+                                for (int i = 0; i < items.length; i++)
+                                  Expanded(
+                                    child: _NotchedNavItemButton(
+                                      item: items[i],
+                                      selected: i == safeIndex,
+                                      compact: isVeryNarrow,
+                                      textTheme: theme.textTheme,
+                                      onTap: () => onSelected(i),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.04),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: <Widget>[
-                  for (int i = 0; i < items.length; i++)
-                    Expanded(
-                      flex: i == selectedIndex ? 22 : 11,
-                      child: _FloatingPillNavButton(
-                        item: items[i],
-                        selected: i == selectedIndex,
-                        compact: isCompact,
-                        textTheme: theme.textTheme,
-                        onTap: () => onSelected(i),
-                      ),
-                    ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ),
@@ -717,8 +748,8 @@ class FloatingPillNavBar extends StatelessWidget {
   }
 }
 
-class _FloatingPillNavButton extends StatelessWidget {
-  const _FloatingPillNavButton({
+class _NotchedNavItemButton extends StatelessWidget {
+  const _NotchedNavItemButton({
     required this.item,
     required this.selected,
     required this.compact,
@@ -734,89 +765,187 @@ class _FloatingPillNavButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(AppRadii.pill),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        splashColor: AppColors.primary.withValues(alpha: 0.08),
-        hoverColor: selected
-            ? Colors.transparent
-            : AppColors.surfaceSubtle.withValues(alpha: 0.75),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          height: double.infinity,
-          margin: const EdgeInsets.symmetric(horizontal: 2),
-          padding: EdgeInsets.symmetric(
-            horizontal: selected ? (compact ? 10 : 16) : 4,
-            vertical: 6,
-          ),
-          decoration: BoxDecoration(
-            gradient: selected ? AppGradients.brandMark : null,
-            borderRadius: BorderRadius.circular(AppRadii.pill),
-            boxShadow: selected
-                ? <BoxShadow>[
-                    BoxShadow(
-                      color: AppColors.primary.withValues(alpha: 0.28),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: selected
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          item.selectedIcon,
-                          size: 20,
-                          color: AppColors.irisYellow,
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          item.label,
-                          style: textTheme.labelLarge?.copyWith(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.1,
-                          ),
-                          maxLines: 1,
-                        ),
-                      ],
-                    )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          item.icon,
-                          size: 21,
-                          color: AppColors.textPrimary.withValues(alpha: 0.72),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          item.label,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: AppColors.textMuted,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            height: 1.1,
-                          ),
-                          maxLines: 1,
-                        ),
-                      ],
-                    ),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+        child: Column(
+          mainAxisAlignment: selected
+              ? MainAxisAlignment.end
+              : MainAxisAlignment.center,
+          children: <Widget>[
+            if (!selected) ...<Widget>[
+              Icon(
+                item.icon,
+                size: compact ? 20 : 22,
+                color: const Color(0xFF64748B),
+              ),
+              const SizedBox(height: 4),
+            ],
+            Text(
+              item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall?.copyWith(
+                color: selected ? AppColors.primary : const Color(0xFF64748B),
+                fontSize: selected
+                    ? (compact ? 10.5 : 11.5)
+                    : (compact ? 9.5 : 10.5),
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                letterSpacing: -0.1,
+              ),
             ),
-          ),
+            if (selected) const SizedBox(height: 2),
+          ],
         ),
       ),
+    );
+  }
+}
+
+class _CurvedNotchedBarPainter extends CustomPainter {
+  const _CurvedNotchedBarPainter({
+    required this.notchCenterX,
+    required this.notchWidth,
+    required this.notchDepth,
+    required this.cornerRadius,
+  });
+
+  final double notchCenterX;
+  final double notchWidth;
+  final double notchDepth;
+  final double cornerRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final double h = size.height;
+    final double r = cornerRadius;
+    final double halfNotch = notchWidth / 2;
+
+    // Clampe l'encoche pour qu'elle reste propre même sur les onglets extrêmes
+    final double cx = notchCenterX.clamp(r + halfNotch * 0.55, w - r - halfNotch * 0.55);
+    final double leftStart = (cx - halfNotch).clamp(r, w - r);
+    final double rightEnd = (cx + halfNotch).clamp(r, w - r);
+
+    final Path path = Path()
+      ..moveTo(0, r)
+      ..quadraticBezierTo(0, 0, r, 0)
+      ..lineTo(leftStart, 0)
+      // Courbe descendante douce dans le berceau
+      ..cubicTo(
+        leftStart + (cx - leftStart) * 0.48,
+        0,
+        cx - halfNotch * 0.54,
+        notchDepth,
+        cx,
+        notchDepth,
+      )
+      // Courbe remontante douce hors du berceau
+      ..cubicTo(
+        cx + halfNotch * 0.54,
+        notchDepth,
+        rightEnd - (rightEnd - cx) * 0.48,
+        0,
+        rightEnd,
+        0,
+      )
+      ..lineTo(w - r, 0)
+      ..quadraticBezierTo(w, 0, w, r)
+      ..lineTo(w, h - r)
+      ..quadraticBezierTo(w, h, w - r, h)
+      ..lineTo(r, h)
+      ..quadraticBezierTo(0, h, 0, h - r)
+      ..close();
+
+    // Ombre douce sous la barre
+    canvas.drawShadow(
+      path,
+      AppColors.primary.withValues(alpha: 0.22),
+      16,
+      false,
+    );
+
+    final Paint fillPaint = Paint()
+      ..color = AppColors.surface
+      ..style = PaintingStyle.fill;
+    canvas.drawPath(path, fillPaint);
+
+    final Paint borderPaint = Paint()
+      ..color = AppColors.borderSubtle
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    canvas.drawPath(path, borderPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CurvedNotchedBarPainter oldDelegate) {
+    return oldDelegate.notchCenterX != notchCenterX ||
+        oldDelegate.notchWidth != notchWidth ||
+        oldDelegate.notchDepth != notchDepth ||
+        oldDelegate.cornerRadius != cornerRadius;
+  }
+}
+
+/// Typographie de marque épurée « ScolaPay. » (Bleu Nuit + Bleu Cobalt + point Or IRIS),
+/// sans bloc lourd, idéale pour l'AppBar mobile et l'en-tête du tiroir latéral.
+class ScolaPayWordmark extends StatelessWidget {
+  const ScolaPayWordmark({
+    super.key,
+    this.fontSize = 19,
+    this.subtitle,
+  });
+
+  final double fontSize;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: subtitle != null
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: <Widget>[
+        RichText(
+          text: TextSpan(
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.5,
+              height: 1.05,
+            ),
+            children: const <InlineSpan>[
+              TextSpan(
+                text: 'Scola',
+                style: TextStyle(color: AppColors.primary),
+              ),
+              TextSpan(
+                text: 'Pay',
+                style: TextStyle(color: AppColors.secondary),
+              ),
+              TextSpan(
+                text: '.',
+                style: TextStyle(color: AppColors.irisYellow),
+              ),
+            ],
+          ),
+        ),
+        if (subtitle != null && subtitle!.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: AppColors.textMuted,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -1303,23 +1432,30 @@ class HeroBalanceCard extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(22),
+            padding: EdgeInsets.all(
+              MediaQuery.sizeOf(context).width < 360 ? 16 : 22,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      Text(
                         eyebrow,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: Colors.white.withValues(alpha: 0.78),
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                    ),
-                    ?badge,
-                  ],
+                      ?badge,
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 8),
                 FittedBox(

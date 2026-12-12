@@ -50,6 +50,7 @@ class AppUser extends Equatable {
     required this.lastAccessChangeReason,
     required this.createdAt,
     required this.updatedAt,
+    this.mustChangePassword = false,
   });
 
   final String uid;
@@ -66,6 +67,7 @@ class AppUser extends Equatable {
   final String? lastAccessChangeReason;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final bool mustChangePassword;
 
   bool get isAdmin => role == UserRole.admin;
   bool get isStudent => role == UserRole.student;
@@ -86,5 +88,6 @@ class AppUser extends Equatable {
     lastAccessChangeReason,
     createdAt,
     updatedAt,
+    mustChangePassword,
   ];
 }

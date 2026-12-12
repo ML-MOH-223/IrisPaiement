@@ -47,6 +47,7 @@ dependencies:
   uuid: ^4.7.0
   firebase_storage: ^14.1.0
   cloud_functions: ^7.1.0
+  pdf: ^3.11.3
   printing: ^5.15.1
   firebase_messaging: ^17.1.0
   flutter_local_notifications: ^23.0.4

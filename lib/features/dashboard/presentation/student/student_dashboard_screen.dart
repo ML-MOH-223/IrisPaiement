@@ -77,25 +77,6 @@ class StudentDashboardScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         leading: ShellDrawerScope.appBarLeading(context),
-        title: Row(
-          children: <Widget>[
-            const ScolaPayBrandMark(
-              size: 30,
-              showShadow: false,
-            ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                'ScolaPay',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.w800,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
         actions: <Widget>[
           IconButton(
             tooltip: 'Notifications',
@@ -141,26 +122,11 @@ class StudentDashboardScreen extends ConsumerWidget {
                   style: theme.textTheme.headlineMedium,
                 ),
                 if (student != null) ...<Widget>[
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: <Widget>[
-                      _MetaPill(
-                        icon: Icons.badge_outlined,
-                        label: student.studentNumber,
-                      ),
-                      if (student.program != null &&
-                          student.program!.isNotEmpty)
-                        _MetaPill(
-                          icon: Icons.school_outlined,
-                          label: student.program!,
-                        ),
-                      _MetaPill(
-                        icon: Icons.calendar_today_outlined,
-                        label: student.academicYear,
-                      ),
-                    ],
+                  const SizedBox(height: 10),
+                  _StudentIdentityStrip(
+                    studentNumber: student.studentNumber,
+                    academicYear: student.academicYear,
+                    program: student.program,
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -211,33 +177,44 @@ class StudentDashboardScreen extends ConsumerWidget {
 
                 const SizedBox(height: 16),
 
-                // Raccourcis synthétiques
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: KpiCard(
-                        label: 'Frais actifs',
-                        value: '${activeFees.length}',
-                        icon: Icons.account_balance_wallet_outlined,
-                        accentColor: AppColors.primary,
-                        subtitle: summary.overdueFeesCount > 0
-                            ? '${summary.overdueFeesCount} en retard'
-                            : 'Voir le détail',
-                        onTap: () => context.go('/student/tuition'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: KpiCard(
-                        label: 'Reçus PDF',
-                        value: '$readyReceiptsCount',
-                        icon: Icons.picture_as_pdf_outlined,
-                        accentColor: semantic.paymentValidated,
-                        subtitle: 'Prêts à télécharger',
-                        onTap: () => context.go('/student/receipts'),
-                      ),
-                    ),
-                  ],
+                // Raccourcis synthétiques adaptatifs (2 colonnes ou 1 sur très petit écran)
+                LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints c) {
+                    final Widget feesKpi = KpiCard(
+                      label: 'Frais actifs',
+                      value: '${activeFees.length}',
+                      icon: Icons.account_balance_wallet_outlined,
+                      accentColor: AppColors.primary,
+                      subtitle: summary.overdueFeesCount > 0
+                          ? '${summary.overdueFeesCount} en retard'
+                          : 'Voir le détail',
+                      onTap: () => context.go('/student/tuition'),
+                    );
+                    final Widget receiptsKpi = KpiCard(
+                      label: 'Reçus PDF',
+                      value: '$readyReceiptsCount',
+                      icon: Icons.picture_as_pdf_outlined,
+                      accentColor: semantic.paymentValidated,
+                      subtitle: 'Prêts à télécharger',
+                      onTap: () => context.go('/student/receipts'),
+                    );
+                    if (c.maxWidth < 310) {
+                      return Column(
+                        children: <Widget>[
+                          feesKpi,
+                          const SizedBox(height: 10),
+                          receiptsKpi,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: <Widget>[
+                        Expanded(child: feesKpi),
+                        const SizedBox(width: 12),
+                        Expanded(child: receiptsKpi),
+                      ],
+                    );
+                  },
                 ),
 
                 if (nextActiveInstallment != null) ...<Widget>[
@@ -313,32 +290,41 @@ class StudentDashboardScreen extends ConsumerWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 10),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: <Widget>[
-                                    Text(
-                                      CurrencyFormatter.formatCents(
-                                        nextActiveInstallment
-                                            .remainingAmountCents,
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 112,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: <Widget>[
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerRight,
+                                        child: Text(
+                                          CurrencyFormatter.formatCents(
+                                            nextActiveInstallment
+                                                .remainingAmountCents,
+                                          ),
+                                          style: AppTextStyles.amountMedium(
+                                            context,
+                                            color: isOverdue
+                                                ? AppColors.error
+                                                : AppColors.primary,
+                                          ),
+                                        ),
                                       ),
-                                      style: AppTextStyles.amountMedium(
-                                        context,
-                                        color: isOverdue
-                                            ? AppColors.error
-                                            : AppColors.primary,
-                                      ),
-                                    ),
-                                    if (isOverdue)
-                                      Text(
-                                        'En retard',
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
+                                      if (isOverdue)
+                                        Text(
+                                          'En retard',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
                                               color: AppColors.error,
                                               fontWeight: FontWeight.w700,
                                               fontSize: 11.5,
                                             ),
                                       ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
@@ -417,31 +403,40 @@ class StudentDashboardScreen extends ConsumerWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 10),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: <Widget>[
-                                    Text(
-                                      CurrencyFormatter.formatCents(
-                                        nextUnpaidFee.remainingAmountCents,
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 112,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: <Widget>[
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerRight,
+                                        child: Text(
+                                          CurrencyFormatter.formatCents(
+                                            nextUnpaidFee.remainingAmountCents,
+                                          ),
+                                          style: AppTextStyles.amountMedium(
+                                            context,
+                                            color: isOverdue
+                                                ? AppColors.error
+                                                : AppColors.primary,
+                                          ),
+                                        ),
                                       ),
-                                      style: AppTextStyles.amountMedium(
-                                        context,
-                                        color: isOverdue
-                                            ? AppColors.error
-                                            : AppColors.primary,
-                                      ),
-                                    ),
-                                    if (isOverdue)
-                                      Text(
-                                        'En retard',
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: AppColors.error,
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 11.5,
-                                            ),
-                                      ),
-                                  ],
+                                      if (isOverdue)
+                                        Text(
+                                          'En retard',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: AppColors.error,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 11.5,
+                                              ),
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
@@ -607,34 +602,137 @@ class StudentDashboardScreen extends ConsumerWidget {
   }
 }
 
-class _MetaPill extends StatelessWidget {
-  const _MetaPill({required this.icon, required this.label});
+/// Carte compacte et alignée présentant le matricule, l'année scolaire et la filière
+/// de l'étudiant sans empilement anarchique de pilules sur mobile.
+class _StudentIdentityStrip extends StatelessWidget {
+  const _StudentIdentityStrip({
+    required this.studentNumber,
+    required this.academicYear,
+    this.program,
+  });
 
-  final IconData icon;
-  final String label;
+  final String studentNumber;
+  final String academicYear;
+  final String? program;
 
   @override
   Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final bool hasProgram = program != null && program!.trim().isNotEmpty;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadii.pill),
-        border: Border.all(color: AppColors.borderSubtle),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.borderCard),
+        boxShadow: AppShadows.cardSoft,
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Icon(icon, size: 13.5, color: AppColors.secondary),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w600,
-              fontSize: 12,
-            ),
+          // Ligne 1 : Matricule à gauche + Année scolaire à droite
+          Row(
+            children: <Widget>[
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: AppColors.secondaryContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.badge_outlined,
+                  size: 15,
+                  color: AppColors.secondary,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  studentNumber,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.irisYellowSoft,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  border: Border.all(
+                    color: AppColors.irisYellow.withValues(alpha: 0.65),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const Icon(
+                      Icons.calendar_today_rounded,
+                      size: 11.5,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      academicYear,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
+          if (hasProgram) ...<Widget>[
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 9),
+              child: Divider(height: 1, color: AppColors.borderSubtle),
+            ),
+            // Ligne 2 : Filière pleine largeur bien alignée
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.school_outlined,
+                    size: 15,
+                    color: AppColors.primary,
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    program!.trim(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

@@ -93,6 +93,75 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final User? user = _auth.currentUser;
+    final String? email = user?.email;
+    if (user == null || email == null || email.trim().isEmpty) {
+      throw const AppFailure(
+        code: 'unauthenticated',
+        message: 'Session expirée. Veuillez vous reconnecter.',
+      );
+    }
+    if (newPassword.length < 8) {
+      throw const AppFailure(
+        code: 'weak-password',
+        message: 'Le nouveau mot de passe doit contenir au moins 8 caractères.',
+      );
+    }
+    if (newPassword == currentPassword) {
+      throw const AppFailure(
+        code: 'invalid-argument',
+        message: 'Le nouveau mot de passe doit être différent de l’actuel.',
+      );
+    }
+    try {
+      final AuthCredential credential = EmailAuthProvider.credential(
+        email: email.trim(),
+        password: currentPassword,
+      );
+      await user.reauthenticateWithCredential(credential);
+      await user.updatePassword(newPassword);
+
+      // Lève l'obligation de changement de mot de passe de première connexion
+      // si elle était active sur `users/{uid}`.
+      try {
+        final DocumentReference<Map<String, dynamic>> userRef = _usersRef.doc(
+          user.uid,
+        );
+        final DocumentSnapshot<Map<String, dynamic>> snap = await userRef.get();
+        if (snap.exists && (snap.data()?['mustChangePassword'] == true)) {
+          await userRef.update(<String, dynamic>{
+            'mustChangePassword': false,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      } catch (_) {
+        // Si le champ n'était pas à true ou déjà levé, le mot de passe Auth est bien à jour.
+      }
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        throw const AppFailure(
+          code: 'wrong-password',
+          message: 'Le mot de passe actuel (ou provisoire) est incorrect.',
+        );
+      }
+      if (e.code == 'weak-password') {
+        throw const AppFailure(
+          code: 'weak-password',
+          message:
+              'Le nouveau mot de passe est trop faible (8 caractères minimum).',
+        );
+      }
+      throw FirebaseErrorMapper.fromException(e);
+    } catch (error) {
+      throw FirebaseErrorMapper.fromException(error);
+    }
+  }
+
+  @override
   Future<void> signOut() async {
     try {
       await _auth.signOut();

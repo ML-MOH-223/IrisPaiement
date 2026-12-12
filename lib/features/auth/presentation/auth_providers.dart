@@ -22,13 +22,35 @@ const String adminWebOnlyNoticeMessage =
     'L’espace Administration ScolaPay est réservé au navigateur Web. '
     'L’application mobile est dédiée aux étudiants.';
 
+/// Permet d'afficher l'application mobile Étudiant dans un aperçu téléphone sur Web
+/// via `--dart-define=MOBILE_PREVIEW=true` (désactivé par défaut).
+const bool isMobileWebPreview = bool.fromEnvironment(
+  'MOBILE_PREVIEW',
+  defaultValue: false,
+);
+
 /// Indique si l'espace Administration est autorisé sur la plateforme courante.
 ///
 /// L'interface Administration est strictement accessible sur navigateur Web (`kIsWeb`).
-/// Les applications mobiles (Android/iOS) sont réservées aux étudiants.
+/// Les applications mobiles (Android/iOS) — ainsi que l'aperçu mobile Web —
+/// sont réservées aux étudiants.
 final Provider<bool> isAdminPlatformAllowedProvider = Provider<bool>(
-  (Ref ref) => kIsWeb,
+  (Ref ref) => kIsWeb && !isMobileWebPreview,
 );
+
+class MobileOnboardingNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void complete() => state = true;
+}
+
+/// Indique si l'écran de lancement (icône animée + onboarding mobile) a été vu.
+final NotifierProvider<MobileOnboardingNotifier, bool>
+mobileOnboardingCompletedProvider =
+    NotifierProvider<MobileOnboardingNotifier, bool>(
+      MobileOnboardingNotifier.new,
+    );
 
 class AuthNoticeNotifier extends Notifier<String?> {
   @override
@@ -81,6 +103,7 @@ enum AuthGateStatus {
   accountDisabledOrMissing,
   adminWebOnlyBlocked,
   authenticatedAdmin,
+  studentMustChangePassword,
   authenticatedStudent,
 }
 
@@ -111,6 +134,10 @@ final Provider<AuthGateStatus> authGateStatusProvider =
         return isAdminAllowed
             ? AuthGateStatus.authenticatedAdmin
             : AuthGateStatus.adminWebOnlyBlocked;
+      }
+
+      if (user.mustChangePassword) {
+        return AuthGateStatus.studentMustChangePassword;
       }
 
       return AuthGateStatus.authenticatedStudent;

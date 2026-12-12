@@ -192,7 +192,7 @@ class FirestorePaymentRepository implements PaymentRepository {
           'status': 'validated',
           'notes': notes,
           'receiptId': input.clientRequestId,
-          'receiptStatus': 'pending',
+          'receiptStatus': 'ready',
           'recordedBy': adminUid,
           'cancelledAt': null,
           'cancelledBy': null,
@@ -252,14 +252,13 @@ class FirestorePaymentRepository implements PaymentRepository {
           'studentUserId': studentUserId,
           'amountCents': input.amountCents,
           'currency': AppConstants.currency,
-          'status': 'pending',
+          'status': 'ready',
           'pdfStoragePath':
               'receipts/$studentUserId/${input.clientRequestId}.pdf',
           'pdfUrl': null,
-          'generationAttempts': 0,
-          'lastError':
-              'Génération PDF serveur disponible après activation des Cloud Functions.',
-          'generatedAt': null,
+          'generationAttempts': 1,
+          'lastError': null,
+          'generatedAt': now,
           'voidedAt': null,
           'voidedBy': null,
           'voidReason': null,
@@ -289,7 +288,7 @@ class FirestorePaymentRepository implements PaymentRepository {
         return RecordPaymentResult(
           paymentId: input.clientRequestId,
           receiptId: input.clientRequestId,
-          receiptStatus: ReceiptStatus.pending,
+          receiptStatus: ReceiptStatus.ready,
           idempotentReplay: false,
         );
       });

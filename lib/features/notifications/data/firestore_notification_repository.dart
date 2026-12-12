@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:scolapay/core/constants/firestore_collections.dart';
 import 'package:scolapay/core/errors/app_failure.dart';
+import 'package:scolapay/core/utils/currency_formatter.dart';
 import 'package:scolapay/features/notifications/data/app_notification_model.dart';
 import 'package:scolapay/features/notifications/domain/app_notification.dart';
 import 'package:scolapay/features/notifications/domain/notification_repository.dart';
@@ -130,6 +131,113 @@ class FirestoreNotificationRepository implements NotificationRepository {
     } catch (error) {
       throw FirebaseErrorMapper.fromException(error);
     }
+  }
+
+  @override
+  Future<int> sendGroupPaymentReminder({
+    required List<BulkNotificationRecipient> recipients,
+    required String title,
+    required String message,
+  }) async {
+    final String cleanTitle = title.trim();
+    final String cleanMessage = message.trim();
+    if (cleanTitle.isEmpty || cleanTitle.length > 150) {
+      throw const AppFailure(
+        code: 'invalid-argument',
+        message: 'Le titre doit contenir entre 1 et 150 caractères.',
+      );
+    }
+    if (cleanMessage.isEmpty || cleanMessage.length > 500) {
+      throw const AppFailure(
+        code: 'invalid-argument',
+        message: 'Le message doit contenir entre 1 et 500 caractères.',
+      );
+    }
+
+    // Déduplication par userId pour ne jamais envoyer de doublon au même étudiant.
+    final Map<String, BulkNotificationRecipient> uniqueByUid =
+        <String, BulkNotificationRecipient>{};
+    for (final BulkNotificationRecipient r in recipients) {
+      if (r.studentUserId.trim().isNotEmpty) {
+        uniqueByUid.putIfAbsent(r.studentUserId, () => r);
+      }
+    }
+    final List<BulkNotificationRecipient> targets = uniqueByUid.values.toList(
+      growable: false,
+    );
+    if (targets.isEmpty) {
+      return 0;
+    }
+
+    try {
+      if (AppConstants.useCloudFunctions) {
+        int sent = 0;
+        for (final BulkNotificationRecipient target in targets) {
+          final String body = _formatRecipientBody(cleanMessage, target);
+          if (target.relatedTuitionFeeId != null &&
+              target.relatedTuitionFeeId!.isNotEmpty) {
+            await sendPaymentReminder(
+              tuitionFeeId: target.relatedTuitionFeeId!,
+              message: body,
+            );
+            sent++;
+          }
+        }
+        return sent;
+      }
+
+      // Mode Spark : création groupée par lots de 450 écritures atomiques.
+      final FieldValue now = FieldValue.serverTimestamp();
+      for (int offset = 0; offset < targets.length; offset += _maxBatchSize) {
+        final int end = (offset + _maxBatchSize < targets.length)
+            ? offset + _maxBatchSize
+            : targets.length;
+        final WriteBatch batch = _firestore.batch();
+        for (int i = offset; i < end; i++) {
+          final BulkNotificationRecipient target = targets[i];
+          final String body = _formatRecipientBody(cleanMessage, target);
+          batch.set(_notificationsRef.doc(), <String, dynamic>{
+            'userId': target.studentUserId,
+            'title': cleanTitle,
+            'body': body,
+            'type': target.isOverdue
+                ? 'installment_overdue'
+                : 'payment_reminder',
+            'relatedPaymentId': null,
+            'relatedTuitionFeeId': target.relatedTuitionFeeId,
+            'relatedInstallmentPlanId': null,
+            'relatedInstallmentId': null,
+            'isRead': false,
+            'readAt': null,
+            'createdAt': now,
+          });
+        }
+        await batch.commit();
+      }
+      return targets.length;
+    } catch (error) {
+      throw FirebaseErrorMapper.fromException(error);
+    }
+  }
+
+  static String _formatRecipientBody(
+    String template,
+    BulkNotificationRecipient recipient,
+  ) {
+    final String amountText = CurrencyFormatter.formatCents(
+      recipient.remainingAmountCents,
+    );
+    String rendered = template.replaceAll('{montant}', amountText);
+    if (!template.contains('{montant}') && recipient.remainingAmountCents > 0) {
+      final String suffix = ' Solde restant : $amountText.';
+      if (rendered.length + suffix.length <= 500) {
+        rendered = '$rendered$suffix';
+      }
+    }
+    if (rendered.length > 500) {
+      rendered = rendered.substring(0, 500);
+    }
+    return rendered;
   }
 
   @override

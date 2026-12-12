@@ -440,7 +440,7 @@ class _CreateStudentModalBodyState extends State<_CreateStudentModalBody> {
           ),
           const SizedBox(height: 12),
           _labeledField(
-            label: 'Mot de passe de connexion * (8 caractères min.)',
+            label: 'Mot de passe provisoire * (8 caractères min.)',
             child: TextFormField(
               controller: _passwordCtrl,
               enabled: !_submitting,

@@ -1119,6 +1119,12 @@ class _FakeAuthRepository implements AuthRepository {
   Future<void> sendPasswordResetEmail({required String email}) async {}
 
   @override
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {}
+
+  @override
   Future<void> updateFullName({
     required String uid,
     required String fullName,
@@ -1160,6 +1166,13 @@ class _FakeNotificationRepository implements NotificationRepository {
     required String tuitionFeeId,
     String? message,
   }) async {}
+
+  @override
+  Future<int> sendGroupPaymentReminder({
+    required List<BulkNotificationRecipient> recipients,
+    required String title,
+    required String message,
+  }) async => recipients.length;
 
   @override
   Future<void> registerDeviceFcmToken({

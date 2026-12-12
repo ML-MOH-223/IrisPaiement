@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:scolapay/features/auth/presentation/account_disabled_screen.dart';
 import 'package:scolapay/features/auth/presentation/admin_web_only_screen.dart';
 import 'package:scolapay/features/auth/presentation/auth_providers.dart';
+import 'package:scolapay/features/auth/presentation/force_change_password_screen.dart';
 import 'package:scolapay/features/auth/presentation/login_screen.dart';
+import 'package:scolapay/features/auth/presentation/mobile_onboarding_screen.dart';
 import 'package:scolapay/features/dashboard/presentation/admin/admin_dashboard_screen.dart';
 import 'package:scolapay/features/dashboard/presentation/admin/admin_shell.dart';
 import 'package:scolapay/features/dashboard/presentation/student/student_dashboard_screen.dart';
@@ -32,19 +34,26 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
   ref.listen<AuthGateStatus>(authGateStatusProvider, (_, _) {
     refreshNotifier.refresh();
   });
+  ref.listen<bool>(mobileOnboardingCompletedProvider, (_, _) {
+    refreshNotifier.refresh();
+  });
   ref.onDispose(refreshNotifier.dispose);
 
   final GoRouter router = GoRouter(
-    initialLocation: '/login',
+    initialLocation: isAdminAllowed ? '/login' : '/onboarding',
     refreshListenable: refreshNotifier,
     redirect: (BuildContext context, GoRouterState state) {
       final AuthGateStatus status = ref.read(authGateStatusProvider);
+      final bool onboardingDone = ref.read(mobileOnboardingCompletedProvider);
       final String loc = state.matchedLocation;
 
       switch (status) {
         case AuthGateStatus.loading:
           return loc == '/splash' ? null : '/splash';
         case AuthGateStatus.unauthenticated:
+          if (!isAdminAllowed && !onboardingDone) {
+            return loc == '/onboarding' ? null : '/onboarding';
+          }
           return loc == '/login' ? null : '/login';
         case AuthGateStatus.accountDisabledOrMissing:
           return loc == '/account-disabled' ? null : '/account-disabled';
@@ -58,6 +67,10 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
             return '/admin';
           }
           return null;
+        case AuthGateStatus.studentMustChangePassword:
+          return loc == '/force-change-password'
+              ? null
+              : '/force-change-password';
         case AuthGateStatus.authenticatedStudent:
           if (!loc.startsWith('/student')) {
             return '/student';
@@ -71,6 +84,10 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
         builder: (_, _) => const AuthSplashScreen(),
       ),
       GoRoute(
+        path: '/onboarding',
+        builder: (_, _) => const MobileOnboardingScreen(),
+      ),
+      GoRoute(
         path: '/login',
         builder: (_, _) => const LoginScreen(),
       ),
@@ -81,6 +98,10 @@ final Provider<GoRouter> appRouterProvider = Provider<GoRouter>((Ref ref) {
       GoRoute(
         path: '/admin-web-only',
         builder: (_, _) => const AdminWebOnlyScreen(),
+      ),
+      GoRoute(
+        path: '/force-change-password',
+        builder: (_, _) => const ForceChangePasswordScreen(),
       ),
 
       // Espace Administration (accessible uniquement sur navigateur Web)

@@ -243,10 +243,15 @@ class _StudentShellState extends ConsumerState<StudentShell> {
       );
     }
 
+    final double drawerWidth = (MediaQuery.sizeOf(context).width * 0.82).clamp(
+      256.0,
+      304.0,
+    );
+
     return Scaffold(
       key: _scaffoldKey,
       drawer: Drawer(
-        width: 296,
+        width: drawerWidth,
         backgroundColor: Colors.transparent,
         elevation: 0,
         child: buildSideMenu(persistent: false),

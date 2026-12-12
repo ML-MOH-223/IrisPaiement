@@ -176,31 +176,50 @@ class AuthSplashScreen extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const ScolaPayBrandMark(
-                size: 74,
-                badgeBorderColor: AppColors.primaryDark,
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.06),
+                  border: Border.all(
+                    color: AppColors.irisYellow.withValues(alpha: 0.35),
+                    width: 1.5,
+                  ),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: AppColors.irisYellow.withValues(alpha: 0.16),
+                      blurRadius: 36,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                child: const ScolaPayBrandMark(
+                  size: 86,
+                  badgeBorderColor: AppColors.primaryDark,
+                ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 22),
               Text(
                 'ScolaPay',
                 style: theme.textTheme.headlineLarge?.copyWith(
                   color: Colors.white,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
-                'Chargement de votre espace...',
+                'École IRIS • Chargement de votre espace...',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: Colors.white.withValues(alpha: 0.72),
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 24),
               const SizedBox(
                 width: 24,
                 height: 24,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.4,
-                  color: AppColors.successBright,
+                  color: AppColors.irisYellow,
                 ),
               ),
             ],

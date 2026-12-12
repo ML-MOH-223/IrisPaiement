@@ -13,6 +13,13 @@ abstract interface class AuthRepository {
 
   Future<void> sendPasswordResetEmail({required String email});
 
+  /// Modifie le mot de passe de l'utilisateur connecté après ré-authentification
+  /// (permet à un étudiant de remplacer son mot de passe provisoire).
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  });
+
   Future<void> signOut();
 
   Future<void> updateFullName({

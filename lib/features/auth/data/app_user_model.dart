@@ -31,6 +31,7 @@ abstract final class AppUserModel {
       lastAccessChangeReason: data['lastAccessChangeReason'] as String?,
       createdAt: _toDateTime(data['createdAt']) ?? DateTime.now(),
       updatedAt: _toDateTime(data['updatedAt']) ?? DateTime.now(),
+      mustChangePassword: (data['mustChangePassword'] as bool?) ?? false,
     );
   }
 

@@ -1,16 +1,21 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:scolapay/app/theme/app_colors.dart';
 import 'package:scolapay/core/errors/app_failure.dart';
+import 'package:scolapay/core/utils/currency_formatter.dart';
 import 'package:scolapay/core/widgets/scolapay_widgets.dart';
 import 'package:scolapay/features/auth/domain/app_user.dart';
 import 'package:scolapay/features/auth/presentation/auth_providers.dart';
 import 'package:scolapay/features/dashboard/presentation/admin/admin_web_widgets.dart';
 import 'package:scolapay/features/students/presentation/student_dialogs.dart';
 
-enum _UserFilter { all, admins, students, disabled }
+enum _UserCategoryTab { students, admins }
+
+enum _AccountStatusFilter { all, active, disabled }
 
 /// Espace Administration Web : gestion contrôlée des comptes et accès (`manageUserAccess` / `syncUserAuthState`).
+/// Sépare strictement les comptes Étudiants des comptes Administrateurs.
 class AdminUsersScreen extends ConsumerStatefulWidget {
   const AdminUsersScreen({super.key});
 
@@ -20,20 +25,122 @@ class AdminUsersScreen extends ConsumerStatefulWidget {
 
 class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   final TextEditingController _searchController = TextEditingController();
-  _UserFilter _filter = _UserFilter.all;
+  _UserCategoryTab _category = _UserCategoryTab.students;
+  _AccountStatusFilter _statusFilter = _AccountStatusFilter.all;
   String? _busyUid;
 
   static const List<AdminWebTableColumn> _tableColumns = <AdminWebTableColumn>[
     AdminWebTableColumn(label: 'Utilisateur', flex: 4),
     AdminWebTableColumn(label: 'Rôle', flex: 2),
-    AdminWebTableColumn(label: 'Statut', flex: 2),
+    AdminWebTableColumn(label: 'Créé le', flex: 2),
     AdminWebTableColumn(label: 'Synchro Auth', flex: 2),
     AdminWebTableColumn(
+      label: 'Situation',
+      flex: 2,
+      alignment: Alignment.center,
+    ),
+    AdminWebTableColumn(
       label: 'Actions',
-      flex: 3,
+      flex: 2,
+      alignment: Alignment.center,
+    ),
+    AdminWebTableColumn(
+      label: '',
+      flex: 2,
       alignment: Alignment.centerRight,
     ),
   ];
+
+  static String _initialsOf(String name) {
+    final List<String> parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((String s) => s.isNotEmpty)
+        .toList(growable: false);
+    if (parts.isEmpty) {
+      return 'US';
+    }
+    if (parts.length == 1) {
+      return parts.first
+          .substring(0, parts.first.length >= 2 ? 2 : 1)
+          .toUpperCase();
+    }
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  void _openUserDetails(AppUser user, bool isSelf) {
+    if (!user.isAdmin && user.studentId != null && user.studentId!.isNotEmpty) {
+      context.push('/admin/students/${user.studentId}');
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext context) {
+        final ThemeData theme = Theme.of(context);
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: Row(
+            children: <Widget>[
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: AppColors.primary,
+                child: Text(
+                  _initialsOf(user.fullName),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  isSelf ? '${user.fullName} (Vous)' : user.fullName,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('E-mail : ${user.email}', style: theme.textTheme.bodyMedium),
+              const SizedBox(height: 6),
+              Text('Rôle : ${user.role.label}', style: theme.textTheme.bodyMedium),
+              const SizedBox(height: 6),
+              Text(
+                'Statut : ${user.isActive ? 'Actif' : 'Désactivé'}',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Synchro Auth : ${user.authSyncStatus.label}',
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Créé le : ${AppDateFormatter.formatDate(user.createdAt)}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Fermer'),
+            ),
+          ],
+        );
+      },
+    );
+  }
 
   @override
   void dispose() {
@@ -209,9 +316,21 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     final ThemeData theme = Theme.of(context);
 
     final List<AppUser> allUsers = usersAsync.value ?? const <AppUser>[];
-    final int adminsCount = allUsers.where((AppUser u) => u.isAdmin).length;
-    final int studentsCount = allUsers.where((AppUser u) => !u.isAdmin).length;
-    final int disabledCount = allUsers.where((AppUser u) => !u.isActive).length;
+    final List<AppUser> adminUsers = allUsers
+        .where((AppUser u) => u.isAdmin)
+        .toList(growable: false);
+    final List<AppUser> studentUsers = allUsers
+        .where((AppUser u) => !u.isAdmin)
+        .toList(growable: false);
+    final List<AppUser> scopedUsers = _category == _UserCategoryTab.admins
+        ? adminUsers
+        : studentUsers;
+    final int scopedActiveCount = scopedUsers
+        .where((AppUser u) => u.isActive)
+        .length;
+    final int scopedDisabledCount = scopedUsers
+        .where((AppUser u) => !u.isActive)
+        .length;
 
     return Scaffold(
       backgroundColor: AdminWebColors.canvasBg,
@@ -223,15 +342,14 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
         ),
         data: (List<AppUser> users) {
           final String q = _searchController.text.trim().toLowerCase();
-          final List<AppUser> filtered = users
+          final List<AppUser> filtered = scopedUsers
               .where((AppUser u) {
-                final bool matchesFilter = switch (_filter) {
-                  _UserFilter.all => true,
-                  _UserFilter.admins => u.isAdmin,
-                  _UserFilter.students => !u.isAdmin,
-                  _UserFilter.disabled => !u.isActive,
+                final bool matchesStatus = switch (_statusFilter) {
+                  _AccountStatusFilter.all => true,
+                  _AccountStatusFilter.active => u.isActive,
+                  _AccountStatusFilter.disabled => !u.isActive,
                 };
-                if (!matchesFilter) {
+                if (!matchesStatus) {
                   return false;
                 }
                 if (q.isEmpty) {
@@ -242,10 +360,14 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
               })
               .toList(growable: false);
 
+          final String categoryLabel = _category == _UserCategoryTab.admins
+              ? 'Administrateurs'
+              : 'Comptes Étudiants';
+
           final Widget header = AdminWebPageHeader(
             breadcrumb: 'ADMINISTRATION • SÉCURITÉ',
             title: 'Comptes & Accès',
-            countBadge: '${allUsers.length}',
+            countBadge: '${scopedUsers.length}',
             actions: <Widget>[
               ScolaPayPillButton(
                 label: 'Nouvel admin',
@@ -258,34 +380,67 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
             ],
           );
 
+          final Widget categorySwitcher = Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceSubtle,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.borderSubtle),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _CategoryTabButton(
+                  icon: Icons.school_rounded,
+                  label: 'Étudiants',
+                  count: studentUsers.length,
+                  selected: _category == _UserCategoryTab.students,
+                  onTap: () => setState(() {
+                    _category = _UserCategoryTab.students;
+                    _statusFilter = _AccountStatusFilter.all;
+                  }),
+                ),
+                const SizedBox(width: 4),
+                _CategoryTabButton(
+                  icon: Icons.admin_panel_settings_rounded,
+                  label: 'Administrateurs',
+                  count: adminUsers.length,
+                  selected: _category == _UserCategoryTab.admins,
+                  onTap: () => setState(() {
+                    _category = _UserCategoryTab.admins;
+                    _statusFilter = _AccountStatusFilter.all;
+                  }),
+                ),
+              ],
+            ),
+          );
+
           final Widget toolbar = AdminWebToolbar(
             searchController: _searchController,
-            searchHint: 'Rechercher par nom ou adresse e-mail...',
+            searchHint: _category == _UserCategoryTab.admins
+                ? 'Rechercher un administrateur...'
+                : 'Rechercher un compte étudiant...',
             onSearchChanged: (_) => setState(() {}),
-            filters: FilterPillBar<_UserFilter>(
-              selectedValue: _filter,
-              onSelected: (_UserFilter value) =>
-                  setState(() => _filter = value),
-              options: <FilterPillOption<_UserFilter>>[
-                FilterPillOption<_UserFilter>(
-                  value: _UserFilter.all,
+            trailing: categorySwitcher,
+            filters: FilterPillBar<_AccountStatusFilter>(
+              selectedValue: _statusFilter,
+              onSelected: (_AccountStatusFilter value) =>
+                  setState(() => _statusFilter = value),
+              options: <FilterPillOption<_AccountStatusFilter>>[
+                FilterPillOption<_AccountStatusFilter>(
+                  value: _AccountStatusFilter.all,
                   label: 'Tous',
-                  count: allUsers.length,
+                  count: scopedUsers.length,
                 ),
-                FilterPillOption<_UserFilter>(
-                  value: _UserFilter.admins,
-                  label: 'Admins',
-                  count: adminsCount,
+                FilterPillOption<_AccountStatusFilter>(
+                  value: _AccountStatusFilter.active,
+                  label: 'Actifs',
+                  count: scopedActiveCount,
                 ),
-                FilterPillOption<_UserFilter>(
-                  value: _UserFilter.students,
-                  label: 'Étudiants',
-                  count: studentsCount,
-                ),
-                FilterPillOption<_UserFilter>(
-                  value: _UserFilter.disabled,
+                FilterPillOption<_AccountStatusFilter>(
+                  value: _AccountStatusFilter.disabled,
                   label: 'Désactivés',
-                  count: disabledCount,
+                  count: scopedDisabledCount,
                 ),
               ],
             ),
@@ -295,9 +450,15 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
             return filtered.map((AppUser user) {
               final bool isSelf = currentAdmin?.uid == user.uid;
               final bool isBusy = _busyUid == user.uid;
+              final Color syncColor = switch (user.authSyncStatus) {
+                AuthSyncStatus.synced => AppColors.textPrimary,
+                AuthSyncStatus.pending => AppColors.warning,
+                AuthSyncStatus.failed => AppColors.error,
+              };
 
               return AdminWebTableRow(
                 columns: _tableColumns,
+                onTap: () => _openUserDetails(user, isSelf),
                 subBanner:
                     user.authSyncStatus == AuthSyncStatus.failed &&
                         user.authSyncError != null
@@ -307,25 +468,28 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                       )
                     : null,
                 cells: <Widget>[
+                  // 1. Avatar circulaire + Nom & E-mail (style Mediwave)
                   Row(
                     children: <Widget>[
                       Container(
-                        width: 38,
-                        height: 38,
+                        width: 36,
+                        height: 36,
                         decoration: BoxDecoration(
-                          color: user.isAdmin
-                              ? AppColors.primaryContainer
-                              : AppColors.secondaryContainer,
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                        child: Icon(
-                          user.isAdmin
-                              ? Icons.admin_panel_settings_outlined
-                              : Icons.school_outlined,
-                          size: 19,
+                          shape: BoxShape.circle,
                           color: user.isAdmin
                               ? AppColors.primary
-                              : AppColors.secondary,
+                              : const Color(0xFFE8EEF7),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          _initialsOf(user.fullName),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: user.isAdmin
+                                ? AppColors.irisYellow
+                                : AppColors.primary,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -339,7 +503,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                                   : user.fullName,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: AppColors.textPrimary,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -358,25 +522,123 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                       ),
                     ],
                   ),
-                  StatusBadge(
-                    label: user.role.label,
-                    tone: user.isAdmin
-                        ? StatusBadgeTone.info
-                        : StatusBadgeTone.neutral,
+                  // 2. Rôle en texte sobre
+                  Text(
+                    user.role.label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  StatusBadge(
-                    label: user.isActive ? 'Actif' : 'Désactivé',
-                    tone: user.isActive
-                        ? StatusBadgeTone.success
-                        : StatusBadgeTone.error,
+                  // 3. Date de création
+                  Text(
+                    AppDateFormatter.formatDate(user.createdAt),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                  StatusBadge(
-                    label: user.authSyncStatus.label,
-                    tone: user.authSyncStatus == AuthSyncStatus.synced
-                        ? StatusBadgeTone.success
-                        : StatusBadgeTone.warning,
+                  // 4. Synchro Auth en gras net
+                  Text(
+                    user.authSyncStatus.label,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: syncColor,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  _buildActions(context, user, isSelf, isBusy),
+                  // 5. Situation : anneau circulaire vert / rouge (style Mediwave)
+                  Tooltip(
+                    message: user.isActive ? 'Compte actif' : 'Compte désactivé',
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: user.isActive
+                            ? AppColors.successContainer
+                            : AppColors.errorContainer,
+                        border: Border.all(
+                          color: user.isActive
+                              ? AppColors.success.withValues(alpha: 0.35)
+                              : AppColors.error.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Icon(
+                        user.isActive
+                            ? Icons.verified_user_rounded
+                            : Icons.block_rounded,
+                        size: 16,
+                        color: user.isActive
+                            ? AppColors.success
+                            : AppColors.error,
+                      ),
+                    ),
+                  ),
+                  // 6. Actions circulaires (✓ / ✕) style Mediwave
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      if (user.authSyncStatus != AuthSyncStatus.synced) ...<Widget>[
+                        TableCircleIconButton(
+                          icon: Icons.sync_rounded,
+                          tooltip: 'Resynchroniser Firebase Auth',
+                          color: AppColors.secondary,
+                          hoverColor: AppColors.secondary,
+                          onPressed: isBusy ? null : () => _syncAuth(user),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      if (isSelf)
+                        const Tooltip(
+                          message: 'Session active protégée',
+                          child: Icon(
+                            Icons.lock_outline_rounded,
+                            size: 18,
+                            color: AppColors.textMuted,
+                          ),
+                        )
+                      else ...<Widget>[
+                        TableCircleIconButton(
+                          icon: Icons.check_rounded,
+                          tooltip: user.isActive
+                              ? 'Compte déjà actif'
+                              : 'Réactiver ce compte',
+                          color: user.isActive
+                              ? AppColors.border
+                              : AppColors.success,
+                          hoverColor: AppColors.success,
+                          onPressed: isBusy || user.isActive
+                              ? null
+                              : () => _toggleUserActive(user),
+                        ),
+                        const SizedBox(width: 6),
+                        TableCircleIconButton(
+                          icon: Icons.close_rounded,
+                          tooltip: user.isActive
+                              ? 'Désactiver ce compte'
+                              : 'Compte déjà désactivé',
+                          color: user.isActive
+                              ? AppColors.error
+                              : AppColors.border,
+                          hoverColor: AppColors.error,
+                          onPressed: isBusy || !user.isActive
+                              ? null
+                              : () => _toggleUserActive(user),
+                        ),
+                      ],
+                    ],
+                  ),
+                  // 7. Bouton pilule sombre VOIR DÉTAILS (style Mediwave)
+                  TablePillActionButton(
+                    label: 'Voir détails',
+                    onPressed: () => _openUserDetails(user, isSelf),
+                  ),
                 ],
               );
             }).toList(growable: false);
@@ -410,7 +672,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                                 columns: _tableColumns,
                                 scrollableBody: true,
                                 footerLabel:
-                                    '${filtered.length} compte(s) affiché(s) sur ${allUsers.length}',
+                                    '${filtered.length} compte(s) • $categoryLabel (${scopedUsers.length} au total)',
                                 rows: buildTableRows(),
                               ),
                       ),
@@ -531,6 +793,75 @@ class _CompactUserCard extends StatelessWidget {
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: actions),
         ],
+      ),
+    );
+  }
+}
+
+class _CategoryTabButton extends StatelessWidget {
+  const _CategoryTabButton({
+    required this.icon,
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              icon,
+              size: 15,
+              color: selected ? AppColors.irisYellow : AppColors.textMuted,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: selected ? Colors.white : AppColors.textSecondary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: selected
+                    ? Colors.white.withValues(alpha: 0.18)
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '$count',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: selected ? Colors.white : AppColors.textSecondary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 10.5,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
