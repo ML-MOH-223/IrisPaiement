@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:scolapay/app/theme/app_colors.dart';
 import 'package:scolapay/core/widgets/scolapay_widgets.dart';
 import 'package:scolapay/features/auth/presentation/auth_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _OnboardingSlideData {
   const _OnboardingSlideData({
@@ -63,10 +64,13 @@ class _MobileOnboardingScreenState
     ),
   ];
 
+  static const String _onboardingSeenKey = 'scolapay_mobile_onboarding_seen';
+
   final PageController _pageController = PageController();
   Timer? _splashTimer;
   bool _showSplash = true;
   bool _logoVisible = false;
+  bool _alreadySeenOnboarding = false;
   int _currentPage = 0;
 
   @override
@@ -78,11 +82,28 @@ class _MobileOnboardingScreenState
         setState(() => _logoVisible = true);
       }
     });
+    unawaited(_loadOnboardingPreference());
     _splashTimer = Timer(const Duration(milliseconds: 1000), () {
-      if (mounted) {
+      if (!mounted) {
+        return;
+      }
+      if (_alreadySeenOnboarding) {
+        // 2e ouverture et suivantes : Splash Screen puis Connexion directement.
+        ref.read(mobileOnboardingCompletedProvider.notifier).complete();
+      } else {
+        // 1re ouverture uniquement : affiche les 3 écrans d'onboarding.
         setState(() => _showSplash = false);
       }
     });
+  }
+
+  Future<void> _loadOnboardingPreference() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      _alreadySeenOnboarding = prefs.getBool(_onboardingSeenKey) ?? false;
+    } catch (_) {
+      _alreadySeenOnboarding = false;
+    }
   }
 
   @override
@@ -92,8 +113,16 @@ class _MobileOnboardingScreenState
     super.dispose();
   }
 
-  void _completeOnboarding() {
-    ref.read(mobileOnboardingCompletedProvider.notifier).complete();
+  Future<void> _completeOnboarding() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_onboardingSeenKey, true);
+    } catch (_) {
+      // Ne bloque jamais l'accès à la connexion si le stockage local est indisponible.
+    }
+    if (mounted) {
+      ref.read(mobileOnboardingCompletedProvider.notifier).complete();
+    }
   }
 
   void _nextSlide() {

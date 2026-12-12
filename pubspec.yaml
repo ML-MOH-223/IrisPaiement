@@ -51,6 +51,7 @@ dependencies:
   printing: ^5.15.1
   firebase_messaging: ^17.1.0
   flutter_local_notifications: ^23.0.4
+  shared_preferences: ^2.5.3
 
 dev_dependencies:
   flutter_test:
