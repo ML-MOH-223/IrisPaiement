@@ -985,43 +985,41 @@ class _MobileStudentOrganicLoginView extends StatelessWidget {
   final VoidCallback onSubmit;
   final VoidCallback onForgotPassword;
 
-  static const Color _pillInputBg = Color(0xFFF3F4F9);
-  static const Color _outerMistBg = Color(0xFFE9ECF5);
-
-  InputDecoration _pillInputDecoration({
+  InputDecoration _cleanInputDecoration({
     required String hintText,
-    required BorderRadius borderRadius,
+    Widget? suffixIcon,
   }) {
     return InputDecoration(
       hintText: hintText,
+      suffixIcon: suffixIcon,
       filled: true,
-      fillColor: _pillInputBg,
+      fillColor: const Color(0xFFF2F3F7),
       isDense: false,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
       hintStyle: const TextStyle(
-        color: Color(0xFF8B99AC),
-        fontSize: 14.5,
+        color: Color(0xFF94A0B2),
+        fontSize: 14,
         fontWeight: FontWeight.w500,
       ),
       border: OutlineInputBorder(
-        borderRadius: borderRadius,
+        borderRadius: BorderRadius.circular(999),
         borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: borderRadius,
-        borderSide: const BorderSide(color: Color(0xFFE6ECF4), width: 1),
+        borderRadius: BorderRadius.circular(999),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: borderRadius,
-        borderSide: const BorderSide(color: AppColors.secondary, width: 1.8),
+        borderRadius: BorderRadius.circular(999),
+        borderSide: const BorderSide(color: AppColors.primary, width: 1.6),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: borderRadius,
+        borderRadius: BorderRadius.circular(999),
         borderSide: const BorderSide(color: AppColors.error, width: 1.3),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: borderRadius,
-        borderSide: const BorderSide(color: AppColors.error, width: 1.8),
+        borderRadius: BorderRadius.circular(999),
+        borderSide: const BorderSide(color: AppColors.error, width: 1.6),
       ),
     );
   }
@@ -1030,32 +1028,23 @@ class _MobileStudentOrganicLoginView extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final TextTheme textTheme = theme.textTheme;
-    final AppSemanticColors semanticColors = AppSemanticColors.of(context);
 
     return Scaffold(
-      backgroundColor: _outerMistBg,
+      backgroundColor: AppColors.primary,
       body: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final bool framedCard = constraints.maxWidth >= 520;
+          final bool isNarrow = constraints.maxWidth < 360;
+          final double hPad = isNarrow ? 18 : 26;
 
           final Widget sheetBody = Container(
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: Colors.white,
               borderRadius: framedCard
-                  ? const BorderRadius.vertical(
-                      top: Radius.circular(32),
-                      bottom: Radius.circular(32),
-                    )
+                  ? BorderRadius.circular(34)
                   : const BorderRadius.vertical(top: Radius.circular(34)),
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: AppColors.primaryDark.withValues(alpha: 0.1),
-                  blurRadius: 24,
-                  offset: const Offset(0, -6),
-                ),
-              ],
             ),
-            padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
+            padding: EdgeInsets.fromLTRB(hPad, 30, hPad, 24),
             child: Form(
               key: formKey,
               child: AutofillGroup(
@@ -1063,80 +1052,12 @@ class _MobileStudentOrganicLoginView extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    // Pilule blanche supérieure inspirée du modèle
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 13,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                        border: Border.all(
-                          color: AppColors.borderCard,
-                          width: 1.2,
-                        ),
-                        boxShadow: <BoxShadow>[
-                          BoxShadow(
-                            color: AppColors.primary.withValues(alpha: 0.06),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: <Widget>[
-                          Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: semanticColors.paymentValidatedContainer,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.school_rounded,
-                              size: 14,
-                              color: semanticColors.paymentValidated,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Text(
-                              'Accédez à votre espace Étudiant.',
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: AppColors.textPrimary,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13.5,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 18),
-                    Center(
-                      child: Text(
-                        'Identifiants',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-
                     if (errorMessage != null) ...<Widget>[
-                      const SizedBox(height: 16),
                       FormErrorBanner(message: errorMessage!),
+                      const SizedBox(height: 18),
                     ],
 
-                    const SizedBox(height: 18),
-
-                    // Champ Adresse e-mail (pilule douce)
+                    // Champ Adresse e-mail pilule douce (style template)
                     TextFormField(
                       controller: emailController,
                       enabled: !isSubmitting,
@@ -1148,217 +1069,207 @@ class _MobileStudentOrganicLoginView extends StatelessWidget {
                       validator: AppValidators.email,
                       onFieldSubmitted: (_) =>
                           passwordFocusNode.requestFocus(),
-                      decoration: _pillInputDecoration(
+                      decoration: _cleanInputDecoration(
                         hintText: 'Adresse e-mail',
-                        borderRadius: BorderRadius.circular(28),
                       ),
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    // Champ Mot de passe scindé + bouton œil arrondi séparé (signature du modèle)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Expanded(
-                          child: TextFormField(
-                            controller: passwordController,
-                            focusNode: passwordFocusNode,
-                            enabled: !isSubmitting,
-                            obscureText: obscurePassword,
-                            textInputAction: TextInputAction.done,
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            autofillHints: const <String>[
-                              AutofillHints.password,
-                            ],
-                            validator: AppValidators.loginPassword,
-                            onFieldSubmitted: (_) => onSubmit(),
-                            decoration: _pillInputDecoration(
-                              hintText: 'Mot de passe',
-                              borderRadius: const BorderRadius.horizontal(
-                                left: Radius.circular(28),
-                                right: Radius.circular(10),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Tooltip(
-                          message: obscurePassword
-                              ? 'Afficher le mot de passe'
-                              : 'Masquer le mot de passe',
-                          child: Material(
-                            color: _pillInputBg,
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: BorderRadius.horizontal(
-                                left: Radius.circular(10),
-                                right: Radius.circular(28),
-                              ),
-                              side: BorderSide(
-                                color: Color(0xFFE6ECF4),
-                                width: 1,
-                              ),
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: isSubmitting
-                                  ? null
-                                  : onTogglePasswordVisibility,
-                              child: SizedBox(
-                                width: 58,
-                                height: 55,
-                                child: Icon(
-                                  obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                  size: 21,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    const SizedBox(height: 22),
-
-                    // Bouton pilule tactile avec pastille circulaire blanche flottante
-                    ScolaPayPillButton(
-                      label: 'Se connecter',
-                      icon: Icons.arrow_forward_rounded,
-                      variant: ScolaPayPillVariant.primary,
-                      loading: isSubmitting,
-                      expand: true,
-                      height: 54,
-                      onPressed: isSubmitting ? null : onSubmit,
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // Mention institutionnelle centrée
-                    Text(
-                      'Application mobile étudiant • Administration réservée au Web',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: AppColors.textMuted,
-                        fontSize: 12,
-                        height: 1.45,
-                      ),
-                      textAlign: TextAlign.center,
                     ),
 
                     const SizedBox(height: 14),
 
-                    // Lien souligné « Mot de passe oublié ? » façon modèle
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 4,
-                      children: <Widget>[
-                        Text(
-                          'Besoin d’aide ?',
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textPrimary,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        InkWell(
-                          onTap: isSubmitting ? null : onForgotPassword,
-                          borderRadius: BorderRadius.circular(6),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            child: Text(
-                              'Mot de passe oublié ?',
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: AppColors.primary,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                decoration: TextDecoration.underline,
-                                decorationColor: AppColors.primary,
-                              ),
+                    // Champ Mot de passe pilule douce + œil discret intégré
+                    TextFormField(
+                      controller: passwordController,
+                      focusNode: passwordFocusNode,
+                      enabled: !isSubmitting,
+                      obscureText: obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      autofillHints: const <String>[AutofillHints.password],
+                      validator: AppValidators.loginPassword,
+                      onFieldSubmitted: (_) => onSubmit(),
+                      decoration: _cleanInputDecoration(
+                        hintText: 'Mot de passe',
+                        suffixIcon: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: IconButton(
+                            tooltip: obscurePassword
+                                ? 'Afficher le mot de passe'
+                                : 'Masquer le mot de passe',
+                            onPressed: isSubmitting
+                                ? null
+                                : onTogglePasswordVisibility,
+                            icon: Icon(
+                              obscurePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 19,
+                              color: AppColors.textMuted,
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
+
+                    const SizedBox(height: 10),
+
+                    // Lien discret « Mot de passe oublié ? » aligné à droite
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: isSubmitting ? null : onForgotPassword,
+                        child: Text(
+                          'Mot de passe oublié ?',
+                          style: textTheme.labelMedium?.copyWith(
+                            color: AppColors.secondary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 22),
+
+                    // Bouton principal pilule Bleu Nuit profond
+                    SizedBox(
+                      height: 52,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          elevation: 0,
+                        ),
+                        onPressed: isSubmitting ? null : onSubmit,
+                        child: isSubmitting
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Text(
+                                'Se connecter',
+                                style: textTheme.titleSmall?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                      ),
+                    ),
+
+                    if (!framedCard) ...<Widget>[
+                      const Spacer(),
+                      const SizedBox(height: 24),
+                      Center(
+                        child: Text(
+                          'ScolaPay • École IRIS',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: AppColors.textMuted.withValues(alpha: 0.7),
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
           );
 
+          final double phoneHeaderHeight =
+              (constraints.maxHeight * 0.34).clamp(196.0, 280.0);
+
           final Widget headerHero = SizedBox(
-            height: framedCard ? 228 : 244,
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                const _OrganicMobileHeaderArtwork(),
-                SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        const IrisLogo.horizontal(height: 32),
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(AppRadii.pill),
-                            border: Border.all(
-                              color: AppColors.irisYellow.withValues(
-                                alpha: 0.45,
-                              ),
+            height: framedCard ? 244 : phoneHeaderHeight,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(gradient: AppGradients.heroNavy),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    hPad,
+                    16,
+                    hPad,
+                    framedCard ? 62 : 28,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Container(
+                            width: 16,
+                            height: 3,
+                            decoration: BoxDecoration(
+                              color: AppColors.irisYellow,
+                              borderRadius: BorderRadius.circular(999),
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              const Icon(
-                                Icons.account_balance_wallet_rounded,
-                                size: 13,
-                                color: AppColors.irisYellow,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                'ScolaPay',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 11.5,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                            ],
+                          const SizedBox(width: 8),
+                          Text(
+                            'ÉCOLE IRIS',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: AppColors.irisYellow,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.5,
+                              fontSize: 11,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 9),
-                        Text(
-                          'Connectez-vous\nà votre espace',
-                          textAlign: TextAlign.center,
-                          style: textTheme.headlineLarge?.copyWith(
-                            color: Colors.white,
-                            fontSize: 25,
-                            fontWeight: FontWeight.w800,
-                            height: 1.12,
-                            letterSpacing: -0.6,
+                          const SizedBox(width: 8),
+                          Container(
+                            width: 16,
+                            height: 3,
+                            decoration: BoxDecoration(
+                              color: AppColors.irisYellow,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Connexion',
+                        textAlign: TextAlign.center,
+                        style: textTheme.headlineMedium?.copyWith(
+                          color: Colors.white,
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Accédez à votre espace étudiant ScolaPay\npour suivre vos frais et reçus.',
+                        textAlign: TextAlign.center,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          fontWeight: FontWeight.w500,
+                          fontSize: 13.5,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           );
 
@@ -1400,7 +1311,7 @@ class _MobileStudentOrganicLoginView extends StatelessWidget {
                                 children: <Widget>[
                                   headerHero,
                                   Padding(
-                                    padding: const EdgeInsets.only(top: 194),
+                                    padding: const EdgeInsets.only(top: 204),
                                     child: sheetBody,
                                   ),
                                 ],
@@ -1416,25 +1327,29 @@ class _MobileStudentOrganicLoginView extends StatelessWidget {
             );
           }
 
-          // Sur téléphone (Android / iOS) : plein écran avec en-tête organique + feuille blanche 34 px
+          // Sur téléphone (Android / iOS) : proportions équilibrées sans vide blanc en bas
           return SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: DecoratedBox(
-                decoration: const BoxDecoration(color: AppColors.surface),
-                child: Stack(
-                  children: <Widget>[
-                    headerHero,
-                    Padding(
-                      padding: const EdgeInsets.only(top: 208),
-                      child: FadeSlideIn(
-                        duration: const Duration(milliseconds: 320),
-                        offsetY: 12,
-                        child: sheetBody,
+              child: IntrinsicHeight(
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: AppGradients.heroNavy,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      headerHero,
+                      Expanded(
+                        child: FadeSlideIn(
+                          duration: const Duration(milliseconds: 280),
+                          offsetY: 10,
+                          child: sheetBody,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1443,87 +1358,6 @@ class _MobileStudentOrganicLoginView extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Illustration organique supérieure de l'écran mobile aux couleurs École IRIS
-/// (bleu nuit #001434, jaune solaire #FDC500 & vert validation #26A769).
-class _OrganicMobileHeaderArtwork extends StatelessWidget {
-  const _OrganicMobileHeaderArtwork();
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            Color(0xFF000B1E),
-            Color(0xFF001434),
-            Color(0xFF0F2D5E),
-          ],
-        ),
-      ),
-      child: CustomPaint(
-        painter: _OrganicHeaderBlobsPainter(),
-        child: const SizedBox.expand(),
-      ),
-    );
-  }
-}
-
-class _OrganicHeaderBlobsPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double w = size.width;
-    final double h = size.height;
-
-    // Grande forme courbe jaune solaire École IRIS à gauche (#FDC500 → #FFE875)
-    final Paint leftBlobPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: <Color>[
-          AppColors.irisYellow,
-          AppColors.irisYellowLight,
-        ],
-      ).createShader(Rect.fromLTWH(0, h * 0.18, w * 0.42, h * 0.9));
-
-    final Path leftBlob = Path()
-      ..moveTo(0, h * 0.2)
-      ..quadraticBezierTo(w * 0.27, h * 0.34, w * 0.24, h * 0.82)
-      ..quadraticBezierTo(w * 0.22, h * 1.05, 0, h)
-      ..close();
-    canvas.drawPath(leftBlob, leftBlobPaint);
-
-    // Grande forme courbe vert émeraude à droite (paiements validés #26A769)
-    final Paint rightBlobPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topRight,
-        end: Alignment.bottomLeft,
-        colors: <Color>[
-          Color(0xFF34D399),
-          AppColors.success,
-        ],
-      ).createShader(Rect.fromLTWH(w * 0.56, h * 0.36, w * 0.48, h * 0.72));
-
-    final Path rightBlob = Path()
-      ..moveTo(w, h * 0.42)
-      ..quadraticBezierTo(w * 0.72, h * 0.48, w * 0.62, h)
-      ..lineTo(w, h)
-      ..close();
-    canvas.drawPath(rightBlob, rightBlobPaint);
-
-    // Halo doré discret en haut à droite pour la profondeur
-    canvas.drawCircle(
-      Offset(w * 0.88, h * 0.12),
-      w * 0.22,
-      Paint()..color = AppColors.irisYellow.withValues(alpha: 0.1),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// Formes ambiantes douces autour de la carte mobile sur grand écran non-Web.

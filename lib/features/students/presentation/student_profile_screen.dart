@@ -127,66 +127,85 @@ class StudentProfileScreen extends ConsumerWidget {
                         ),
                       ),
                     const SizedBox(height: 14),
-                    // Sécurité du compte : modification du mot de passe provisoire / personnel
-                    SurfaceCard(
-                      padding: EdgeInsets.zero,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(18),
-                        onTap: () => _openChangePasswordDialog(context, ref),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          child: Row(
-                            children: <Widget>[
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: AppColors.irisYellowSoft,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Icon(
-                                  Icons.lock_reset_rounded,
-                                  size: 21,
-                                  color: AppColors.primary,
-                                ),
+                    // Sécurité du compte : libellé adapté selon que le mot de passe provisoire a déjà été remplacé
+                    Builder(
+                      builder: (BuildContext context) {
+                        final bool isProvisional =
+                            user?.mustChangePassword ?? false;
+                        return SurfaceCard(
+                          padding: EdgeInsets.zero,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(18),
+                            onTap: () => _openChangePasswordDialog(
+                              context,
+                              ref,
+                              isProvisional: isProvisional,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 14,
                               ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Text(
-                                      'Modifier mon mot de passe',
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(
-                                            color: AppColors.primary,
-                                            fontWeight: FontWeight.w700,
-                                          ),
+                              child: Row(
+                                children: <Widget>[
+                                  Container(
+                                    width: 42,
+                                    height: 42,
+                                    decoration: BoxDecoration(
+                                      color: isProvisional
+                                          ? AppColors.irisYellowSoft
+                                          : AppColors.secondaryContainer,
+                                      borderRadius: BorderRadius.circular(12),
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Remplacez votre mot de passe provisoire par un mot de passe personnel',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: AppColors.textMuted,
-                                            fontSize: 12,
-                                          ),
+                                    child: Icon(
+                                      isProvisional
+                                          ? Icons.lock_reset_rounded
+                                          : Icons.lock_outline_rounded,
+                                      size: 21,
+                                      color: isProvisional
+                                          ? AppColors.primary
+                                          : AppColors.secondary,
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: <Widget>[
+                                        Text(
+                                          'Modifier mon mot de passe',
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                color: AppColors.primary,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          isProvisional
+                                              ? 'Remplacez votre mot de passe provisoire par un mot de passe personnel'
+                                              : 'Mettre à jour votre mot de passe personnel',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: AppColors.textMuted,
+                                                fontSize: 12,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 8),
-                              const Icon(
-                                Icons.chevron_right_rounded,
-                                color: AppColors.textMuted,
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 14),
                     SurfaceCard(
@@ -234,12 +253,16 @@ class StudentProfileScreen extends ConsumerWidget {
 
   Future<void> _openChangePasswordDialog(
     BuildContext context,
-    WidgetRef ref,
-  ) async {
+    WidgetRef ref, {
+    required bool isProvisional,
+  }) async {
     final bool? updated = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (BuildContext context) => _ChangePasswordDialog(ref: ref),
+      builder: (BuildContext context) => _ChangePasswordDialog(
+        ref: ref,
+        isProvisional: isProvisional,
+      ),
     );
     if (updated == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -252,9 +275,13 @@ class StudentProfileScreen extends ConsumerWidget {
 }
 
 class _ChangePasswordDialog extends StatefulWidget {
-  const _ChangePasswordDialog({required this.ref});
+  const _ChangePasswordDialog({
+    required this.ref,
+    required this.isProvisional,
+  });
 
   final WidgetRef ref;
+  final bool isProvisional;
 
   @override
   State<_ChangePasswordDialog> createState() => _ChangePasswordDialogState();
@@ -432,7 +459,9 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         Text(
-                          'Mot de passe actuel ou provisoire *',
+                          widget.isProvisional
+                              ? 'Mot de passe provisoire *'
+                              : 'Mot de passe actuel *',
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: AppColors.textPrimary,
                             fontWeight: FontWeight.w600,
@@ -443,7 +472,9 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                           controller: _currentController,
                           obscureText: _obscureCurrent,
                           decoration: _decoration(
-                            hint: 'Saisissez le mot de passe reçu',
+                            hint: widget.isProvisional
+                                ? 'Saisissez le mot de passe provisoire'
+                                : 'Saisissez votre mot de passe actuel',
                             obscure: _obscureCurrent,
                             onToggle: () => setState(
                               () => _obscureCurrent = !_obscureCurrent,

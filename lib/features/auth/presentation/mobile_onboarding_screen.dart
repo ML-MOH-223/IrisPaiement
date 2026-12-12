@@ -7,26 +7,20 @@ import 'package:scolapay/core/widgets/scolapay_widgets.dart';
 import 'package:scolapay/features/auth/presentation/auth_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class _OnboardingSlideData {
-  const _OnboardingSlideData({
-    required this.icon,
-    required this.accentColor,
-    required this.eyebrow,
+class _WelcomeSlide {
+  const _WelcomeSlide({
     required this.title,
     required this.subtitle,
   });
 
-  final IconData icon;
-  final Color accentColor;
-  final String eyebrow;
   final String title;
   final String subtitle;
 }
 
-/// Écran de lancement mobile ScolaPay (Étudiant) :
-/// 1. Animation de démarrage avec l'icône officielle de l'application (`IrisLogo.badge`)
-///    pendant ~1,6 s.
-/// 2. Transition fluide vers 3 écrans d'onboarding modernes avant la connexion.
+/// Écran de lancement & d'accueil mobile ScolaPay (Étudiant) inspiré du template
+/// Blanc / Jaune Solaire École IRIS (`#FDC500`) / Bleu Nuit (`#001434`) :
+/// - 1re ouverture : Splash Screen (1 s) → Onboarding « Bienvenue » → Connexion.
+/// - 2e ouverture et suivantes : Splash Screen (1 s) → Connexion directement.
 class MobileOnboardingScreen extends ConsumerStatefulWidget {
   const MobileOnboardingScreen({super.key});
 
@@ -37,34 +31,25 @@ class MobileOnboardingScreen extends ConsumerStatefulWidget {
 
 class _MobileOnboardingScreenState
     extends ConsumerState<MobileOnboardingScreen> {
-  static const List<_OnboardingSlideData> _slides = <_OnboardingSlideData>[
-    _OnboardingSlideData(
-      icon: Icons.account_balance_wallet_rounded,
-      accentColor: AppColors.secondary,
-      eyebrow: 'SUIVI EN TEMPS RÉEL',
-      title: 'Votre scolarité en un coup d’œil',
+  static const String _onboardingSeenKey = 'scolapay_mobile_onboarding_seen';
+
+  static const List<_WelcomeSlide> _slides = <_WelcomeSlide>[
+    _WelcomeSlide(
+      title: 'Bienvenue',
       subtitle:
-          'Consultez à tout moment le montant total de vos frais École IRIS, ce qui est déjà payé et votre solde restant.',
+          'Suivez en temps réel vos frais de scolarité École IRIS, vos paiements validés et votre solde restant.',
     ),
-    _OnboardingSlideData(
-      icon: Icons.calendar_month_rounded,
-      accentColor: AppColors.irisYellow,
-      eyebrow: 'ÉCHÉANCIER & RAPPELS',
-      title: 'Ne manquez plus aucune échéance',
+    _WelcomeSlide(
+      title: 'Échéancier clair',
       subtitle:
-          'Visualisez vos mensualités, leurs dates limites et recevez des alertes automatiques jusqu’au règlement.',
+          'Consultez chaque mensualité, vos dates limites et recevez des rappels automatiques avant chaque échéance.',
     ),
-    _OnboardingSlideData(
-      icon: Icons.verified_rounded,
-      accentColor: AppColors.success,
-      eyebrow: 'JUSTIFICATIFS OFFICIELS',
-      title: 'Vos reçus PDF toujours disponibles',
+    _WelcomeSlide(
+      title: 'Reçus PDF officiels',
       subtitle:
-          'Téléchargez, imprimez ou partagez vos reçus officiels de paiement dès leur validation par l’administration.',
+          'Téléchargez et imprimez vos justificatifs de paiement officiels à tout moment depuis votre téléphone.',
     ),
   ];
-
-  static const String _onboardingSeenKey = 'scolapay_mobile_onboarding_seen';
 
   final PageController _pageController = PageController();
   Timer? _splashTimer;
@@ -76,14 +61,13 @@ class _MobileOnboardingScreenState
   @override
   void initState() {
     super.initState();
-    // Lance l'animation d'apparition de l'icône dès la première frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         setState(() => _logoVisible = true);
       }
     });
     unawaited(_loadOnboardingPreference());
-    _splashTimer = Timer(const Duration(milliseconds: 1000), () {
+    _splashTimer = Timer(const Duration(milliseconds: 2200), () {
       if (!mounted) {
         return;
       }
@@ -91,7 +75,7 @@ class _MobileOnboardingScreenState
         // 2e ouverture et suivantes : Splash Screen puis Connexion directement.
         ref.read(mobileOnboardingCompletedProvider.notifier).complete();
       } else {
-        // 1re ouverture uniquement : affiche les 3 écrans d'onboarding.
+        // 1re ouverture uniquement : affiche l'accueil Onboarding.
         setState(() => _showSplash = false);
       }
     });
@@ -118,7 +102,7 @@ class _MobileOnboardingScreenState
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_onboardingSeenKey, true);
     } catch (_) {
-      // Ne bloque jamais l'accès à la connexion si le stockage local est indisponible.
+      // Ignore si le stockage local est indisponible.
     }
     if (mounted) {
       ref.read(mobileOnboardingCompletedProvider.notifier).complete();
@@ -128,69 +112,120 @@ class _MobileOnboardingScreenState
   void _nextSlide() {
     if (_currentPage < _slides.length - 1) {
       _pageController.nextPage(
-        duration: const Duration(milliseconds: 300),
+        duration: const Duration(milliseconds: 280),
         curve: Curves.easeOutCubic,
       );
     } else {
-      _completeOnboarding();
+      unawaited(_completeOnboarding());
     }
+  }
+
+  Widget _buildCenteredBrand(BuildContext context, {double logoSize = 72}) {
+    final ThemeData theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        ScolaPayBrandMark(
+          size: logoSize,
+          badgeBorderColor: Colors.white,
+        ),
+        const SizedBox(height: 18),
+        RichText(
+          text: TextSpan(
+            style: theme.textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.6,
+              fontSize: 30,
+            ),
+            children: const <InlineSpan>[
+              TextSpan(
+                text: 'Scola',
+                style: TextStyle(color: AppColors.primary),
+              ),
+              TextSpan(
+                text: 'Pay',
+                style: TextStyle(color: AppColors.secondary),
+              ),
+              TextSpan(
+                text: '.',
+                style: TextStyle(color: AppColors.irisYellow),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'É C O L E   I R I S',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: AppColors.textSecondary,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 3.2,
+            fontSize: 11,
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.white,
       body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 260),
+        duration: const Duration(milliseconds: 280),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         child: _showSplash
             ? _buildSplashView(context)
-            : _buildOnboardingView(context),
+            : _buildWelcomeOnboardingView(context),
       ),
     );
   }
 
-  /// Phase 1 : Splash animé avec l'icône officielle de l'application ScolaPay.
+  /// Écran 1 : Splash Screen blanc épuré + 2 arcs Bleu Nuit IRIS proportionnels.
   Widget _buildSplashView(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
+    final Size screen = MediaQuery.sizeOf(context);
+    final double topArc = (screen.width * 0.36).clamp(110.0, 160.0);
+    final double bottomArc = (screen.width * 0.62).clamp(185.0, 270.0);
+    final double logoSize = screen.height < 640 ? 64 : 78;
+
     return Container(
-      key: const ValueKey<String>('mobile_splash'),
+      key: const ValueKey<String>('iris_white_splash'),
       width: double.infinity,
       height: double.infinity,
-      decoration: const BoxDecoration(gradient: AppGradients.heroNavy),
+      color: Colors.white,
       child: Stack(
         children: <Widget>[
-          // Halos lumineux subtils aux couleurs École IRIS
+          // Arc Bleu Nuit IRIS + liseré Jaune Solaire en haut à droite
           Positioned(
-            top: -80,
-            right: -60,
+            top: -(topArc * 0.36),
+            right: -(topArc * 0.36),
             child: Container(
-              width: 240,
-              height: 240,
+              width: topArc,
+              height: topArc,
               decoration: BoxDecoration(
+                color: AppColors.primary,
                 shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: <Color>[
-                    AppColors.irisYellow.withValues(alpha: 0.16),
-                    AppColors.irisYellow.withValues(alpha: 0.0),
-                  ],
+                border: Border.all(
+                  color: AppColors.irisYellow,
+                  width: 3,
                 ),
               ),
             ),
           ),
+          // Grand arc Bleu Nuit IRIS + liseré Jaune Solaire en bas à gauche
           Positioned(
-            bottom: -90,
-            left: -70,
+            bottom: -(bottomArc * 0.36),
+            left: -(bottomArc * 0.36),
             child: Container(
-              width: 260,
-              height: 260,
+              width: bottomArc,
+              height: bottomArc,
               decoration: BoxDecoration(
+                color: AppColors.primary,
                 shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: <Color>[
-                    AppColors.secondaryLight.withValues(alpha: 0.22),
-                    AppColors.secondaryLight.withValues(alpha: 0.0),
-                  ],
+                border: Border.all(
+                  color: AppColors.irisYellow,
+                  width: 4,
                 ),
               ),
             ),
@@ -199,70 +234,13 @@ class _MobileOnboardingScreenState
             child: Center(
               child: AnimatedOpacity(
                 opacity: _logoVisible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 650),
+                duration: const Duration(milliseconds: 520),
                 curve: Curves.easeOutCubic,
                 child: AnimatedScale(
-                  scale: _logoVisible ? 1.0 : 0.78,
-                  duration: const Duration(milliseconds: 650),
+                  scale: _logoVisible ? 1.0 : 0.86,
+                  duration: const Duration(milliseconds: 520),
                   curve: Curves.easeOutBack,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      // Halo lumineux autour de l'icône de l'application
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white.withValues(alpha: 0.06),
-                          border: Border.all(
-                            color: AppColors.irisYellow.withValues(alpha: 0.35),
-                            width: 1.5,
-                          ),
-                          boxShadow: <BoxShadow>[
-                            BoxShadow(
-                              color: AppColors.irisYellow.withValues(
-                                alpha: 0.16,
-                              ),
-                              blurRadius: 36,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: const ScolaPayBrandMark(
-                          size: 86,
-                          badgeBorderColor: AppColors.primaryDark,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        'ScolaPay',
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'École IRIS • Espace Étudiant',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.74),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 36),
-                      const SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.4,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            AppColors.irisYellow,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: _buildCenteredBrand(context, logoSize: logoSize),
                 ),
               ),
             ),
@@ -272,181 +250,189 @@ class _MobileOnboardingScreenState
     );
   }
 
-  /// Phase 2 : Onboarding mobile en 3 cartes fluides avant la connexion.
-  Widget _buildOnboardingView(BuildContext context) {
+  /// Écran 2 : Haut blanc avec logo centré + panneau inférieur arrondi Bleu Nuit IRIS.
+  Widget _buildWelcomeOnboardingView(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final Size screen = MediaQuery.sizeOf(context);
+    final bool isShort = screen.height < 660;
+    final bool isNarrow = screen.width < 360;
     final bool isLast = _currentPage == _slides.length - 1;
 
     return Container(
-      key: const ValueKey<String>('mobile_onboarding'),
-      color: AppColors.background,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            // En-tête : logo compact + bouton Passer
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
-              child: Row(
-                children: <Widget>[
-                  const IrisLogo.badge(size: 34),
-                  const SizedBox(width: 10),
-                  Text(
-                    'ScolaPay',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w800,
+      key: const ValueKey<String>('iris_yellow_welcome'),
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // Moitié supérieure blanche épurée avec logo centré
+          Expanded(
+            flex: isShort ? 44 : 50,
+            child: SafeArea(
+              bottom: false,
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: _buildCenteredBrand(
+                      context,
+                      logoSize: isShort ? 58 : 72,
                     ),
                   ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: _completeOnboarding,
-                    child: Text(
-                      'Passer',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: AppColors.textMuted,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                ),
+              ),
+            ),
+          ),
+
+          // Moitié inférieure : panneau Bleu Nuit École IRIS aux coins supérieurs arrondis
+          Expanded(
+            flex: isShort ? 56 : 50,
+            child: Container(
+              decoration: const BoxDecoration(
+                gradient: AppGradients.heroNavy,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    isNarrow ? 18 : 26,
+                    isShort ? 20 : 28,
+                    isNarrow ? 18 : 26,
+                    isShort ? 16 : 24,
                   ),
-                ],
-              ),
-            ),
-
-            // Carrousel des 3 slides
-            Expanded(
-              child: PageView.builder(
-                controller: _pageController,
-                itemCount: _slides.length,
-                onPageChanged: (int idx) => setState(() => _currentPage = idx),
-                itemBuilder: (BuildContext context, int index) {
-                  final _OnboardingSlideData slide = _slides[index];
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        // Illustration géométrique moderne dans les couleurs IRIS
-                        Container(
-                          width: 168,
-                          height: 168,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: slide.accentColor.withValues(alpha: 0.08),
-                          ),
-                          alignment: Alignment.center,
-                          child: Container(
-                            width: 122,
-                            height: 122,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: slide.accentColor.withValues(alpha: 0.14),
-                            ),
-                            alignment: Alignment.center,
-                            child: Container(
-                              width: 82,
-                              height: 82,
-                              decoration: BoxDecoration(
-                                gradient: AppGradients.heroNavy,
-                                borderRadius: BorderRadius.circular(24),
-                                boxShadow: AppShadows.cardElevated,
-                              ),
-                              child: Icon(
-                                slide.icon,
-                                size: 38,
-                                color: slide.accentColor == AppColors.secondary
-                                    ? AppColors.irisYellow
-                                    : slide.accentColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 32),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryContainer,
-                            borderRadius: BorderRadius.circular(AppRadii.pill),
-                          ),
-                          child: Text(
-                            slide.eyebrow,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.8,
-                              fontSize: 10.5,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          slide.title,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w800,
-                            height: 1.2,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          slide.subtitle,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: AppColors.textSecondary,
-                            height: 1.45,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            // Indicateurs de page + bouton Suivant / Commencer
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      for (int i = 0; i < _slides.length; i++) ...<Widget>[
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 240),
-                          width: i == _currentPage ? 28 : 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: i == _currentPage
-                                ? AppColors.primary
-                                : AppColors.border,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
+                      Expanded(
+                        child: PageView.builder(
+                          controller: _pageController,
+                          itemCount: _slides.length,
+                          onPageChanged: (int idx) =>
+                              setState(() => _currentPage = idx),
+                          itemBuilder: (BuildContext context, int index) {
+                            final _WelcomeSlide slide = _slides[index];
+                            return Center(
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Text(
+                                      slide.title,
+                                      style: theme.textTheme.headlineMedium
+                                          ?.copyWith(
+                                            color: Colors.white,
+                                            fontSize: isNarrow ? 22 : 26,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.4,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      slide.subtitle,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.82,
+                                            ),
+                                            fontSize: isNarrow ? 13 : 14,
+                                            height: 1.45,
+                                            fontWeight: FontWeight.w400,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                        if (i < _slides.length - 1) const SizedBox(width: 6),
-                      ],
+                      ),
+
+                      // Indicateurs de slide (Jaune Solaire IRIS actif)
+                      Row(
+                        children: <Widget>[
+                          for (int i = 0; i < _slides.length; i++) ...<Widget>[
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              width: i == _currentPage ? 24 : 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: i == _currentPage
+                                    ? AppColors.irisYellow
+                                    : Colors.white.withValues(alpha: 0.28),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            if (i < _slides.length - 1)
+                              const SizedBox(width: 6),
+                          ],
+                        ],
+                      ),
+
+                      const SizedBox(height: 22),
+
+                      // Deux boutons pilules côte à côte (Jaune Solaire IRIS + Blanc)
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: SizedBox(
+                              height: 50,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.irisYellow,
+                                  foregroundColor: AppColors.primary,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  elevation: 0,
+                                ),
+                                onPressed: _nextSlide,
+                                child: Text(
+                                  isLast ? 'Se connecter' : 'Suivant',
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (!isLast) ...<Widget>[
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: SizedBox(
+                                height: 50,
+                                child: FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: Colors.white,
+                                    foregroundColor: AppColors.primary,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    elevation: 0,
+                                  ),
+                                  onPressed: _completeOnboarding,
+                                  child: Text(
+                                    'Passer',
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  ScolaPayPillButton(
-                    label: isLast ? 'Se connecter' : 'Suivant',
-                    icon: Icons.arrow_forward_rounded,
-                    variant: isLast
-                        ? ScolaPayPillVariant.irisGold
-                        : ScolaPayPillVariant.primary,
-                    height: 52,
-                    onPressed: _nextSlide,
-                  ),
-                ],
+                ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
